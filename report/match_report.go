@@ -1,0 +1,105 @@
+// Package report sends finished match results to the content server.
+package report
+
+import (
+	"time"
+
+	game "github.com/goplease-game/game-server"
+	"github.com/goplease-game/game-server/ds"
+)
+
+// PlayerType describes who took a seat in a match.
+type PlayerType string
+
+// Player types understood by the content server.
+const (
+	PlayerTypeUser  PlayerType = "user"
+	PlayerTypeGuest PlayerType = "guest"
+	PlayerTypeBot   PlayerType = "bot"
+)
+
+// MatchReport is the body of POST /api/gs/matches/ on the content server.
+type MatchReport struct {
+	// ID is the arena ID. The content server uses it as an idempotency key,
+	// so the same report can be sent again after a failure.
+	ID                ds.ID          `json:"id"`
+	Ranked            bool           `json:"ranked"`
+	EndReason         game.EndReason `json:"end_reason"`
+	Rounds            int            `json:"rounds"`
+	GameServerVersion string         `json:"game_server_version"`
+	StartedAt         time.Time      `json:"started_at"`
+	EndedAt           time.Time      `json:"ended_at"`
+	Players           []PlayerResult `json:"players"`
+}
+
+// PlayerResult is one participant's outcome.
+type PlayerResult struct {
+	PlayerType PlayerType `json:"player_type"`
+	PlayerID   ds.ID      `json:"player_id"`
+	UserID     ds.ID      `json:"user_id,omitzero"`
+	Name       string     `json:"name"`
+	Won        bool       `json:"won"`
+	Score      int        `json:"score"`
+	// ClientVersion is not known to the game server yet.
+	ClientVersion string `json:"client_version"`
+}
+
+// NewMatchReport builds a report from a finished arena.
+// Arena.Stats must already be finalized.
+func NewMatchReport(a *game.Arena, res game.Result) MatchReport {
+	r := MatchReport{
+		ID:                a.ID,
+		Ranked:            isRanked(a),
+		EndReason:         res.Reason,
+		Rounds:            a.Stats.RoundNumber,
+		GameServerVersion: game.Commit,
+		StartedAt:         a.Stats.StartedAt,
+		EndedAt:           a.Stats.EndedAt,
+		Players:           make([]PlayerResult, 0, len(a.Players)),
+	}
+
+	for i, p := range a.Players {
+		score := 0
+		if ps, ok := a.Stats.Players[p.ID]; ok {
+			score = ps.Score
+		}
+
+		r.Players = append(r.Players, PlayerResult{
+			PlayerType: playerType(p),
+			PlayerID:   p.ID,
+			UserID:     p.UserID,
+			Name:       p.Name,
+			Won:        i == res.WinnerIndex,
+			Score:      score,
+		})
+	}
+
+	return r
+}
+
+// isRanked reports whether the match counts towards the ladder:
+// a matchmaking game between two registered users.
+func isRanked(a *game.Arena) bool {
+	if a.Friendly {
+		return false
+	}
+
+	for _, p := range a.Players {
+		if playerType(p) != PlayerTypeUser {
+			return false
+		}
+	}
+
+	return true
+}
+
+func playerType(p *game.Player) PlayerType {
+	switch {
+	case p.IsBot:
+		return PlayerTypeBot
+	case !p.UserID.IsNil():
+		return PlayerTypeUser
+	default:
+		return PlayerTypeGuest
+	}
+}

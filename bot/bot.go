@@ -32,7 +32,7 @@ type Bot struct {
 
 // New instantiates and returns a pre-configured Bot runner referencing default connection addresses.
 func New() *Bot {
-	port := config.Get().Port
+	port := config.Get().Server.Port
 
 	botAddr := "localhost:" + port
 

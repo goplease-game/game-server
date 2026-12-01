@@ -111,6 +111,10 @@ type Arena struct {
 	DisableBot       bool
 	DisableTurnTimer bool
 
+	// Friendly is set for games started from a friend room. They never count
+	// towards the ladder.
+	Friendly bool
+
 	Stats *Stats
 }
 

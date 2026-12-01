@@ -4,25 +4,18 @@ A simple game server designed for turn-based games, communicating via WebSockets
 
 ## Getting Started
 
-To start the server using the default configs, run:
+Copy the sample configuration and start the server:
 ```bash
+cp config.sample.yaml .config.yaml
 go run ./cmd/server
 ```
 
 ## Configuration
-By default the server runs on localhost and bind to to port `8080`. For configuring the port and server you can 
-do this via passing args.
-```bash
-# to change the port the server binds to,  use --port. Default is 8080
-go run ./cmd/server --port 1738
-
-# to change rwtimeouts operations for sockets, use --timeout flag. Default is 10s
-# if you wanted to change it to milliseconds, you can use the `ms` unit
-go run ./cmd/server --timeout 10s
-
-# to change the addr the server listens on, use --host flag. Default is "127.0.0.1"
-go run ./cmd/server --host <some-ip-addr>
-```
+The server reads `.config.yaml` from its working directory and does not start without it.
+[`config.sample.yaml`](config.sample.yaml) describes every setting and its default:
+the address and port to listen on (`127.0.0.1:8090`), socket timeouts, the content server
+that finished matches are reported to, and the key for verifying game tickets.
+Keys left out of `.config.yaml` take their defaults; unknown keys are an error.
 
 
 ## Contributing

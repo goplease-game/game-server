@@ -1,0 +1,36 @@
+# This file contains sample and default values for the game server configuration.
+# Copy this file to ".config.yaml" and update the values according to your environment.
+# The server reads ".config.yaml" from its working directory. Keys left out
+# take the defaults shown here; unknown keys are an error.
+
+# WebSocket server settings
+server:
+  # Address to listen on.
+  # Use "127.0.0.1" for local-only access, "0.0.0.0" to accept connections
+  # from other machines.
+  host: "127.0.0.1"
+
+  # TCP port the server binds to.
+  port: 8090
+
+  # Read and write timeout for socket operations, e.g. 10s or 500ms.
+  rw_timeout: 10s
+
+# Content server the game server reports finished matches to.
+content_server:
+  # Base URL of the content server, e.g. "http://localhost:8080".
+  # Leave empty to disable match reporting.
+  url: ""
+
+  # Sent as "Authorization: Bearer <token>" with match reports.
+  # Must match "game_server_auth_token" in the content server's config.
+  # Required when url is set.
+  auth_token: ""
+
+# Tickets clients get from the content server to prove who they are.
+game_ticket:
+  # Base64-encoded Ed25519 public key matching "game_ticket.private_key"
+  # in the content server's config. In the content-server repository
+  # "go run ./cmd/new_game_ticket_key" generates a key pair.
+  # Leave empty to accept no tickets: everyone plays as a guest.
+  public_key: ""

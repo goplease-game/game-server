@@ -36,13 +36,33 @@ jobs:
           -ldflags "-X 'github.com/goplease-game/game-server.Commit=${SHORT_SHA}' -X 'github.com/goplease-game/game-server.BuildDate=${BUILD_DATE}'" \
           -o ./bin/server ./cmd/server/main.go
 
+      # The server reads .config.yaml from its working directory, so the
+      # systemd unit needs WorkingDirectory=/opt/game-server.
+      - name: Generate config
+        run: |
+          cat > ./bin/.config.yaml << EOF
+          server:
+            host: "127.0.0.1"
+            port: 8090
+            rw_timeout: 10s
+
+          content_server:
+            url: "https://game.gopl.dev"
+            # Same value as game_server_auth_token in the content server config.
+            auth_token: "${{ secrets.GAME_SERVER_AUTH_TOKEN }}"
+
+          game_ticket:
+            # Matches game_ticket.private_key in the content server config.
+            public_key: "${{ secrets.GAME_TICKET_PUBLIC_KEY }}"
+          EOF
+
       - name: Upload files to droplet
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
           username: ${{ secrets.DEPLOY_SSH_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
-          source: "bin/server"
+          source: "bin/server,bin/.config.yaml"
           target: "/opt/game-server/"
           strip_components: 1
 
