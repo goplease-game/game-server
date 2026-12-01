@@ -2,6 +2,7 @@ package game
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -250,4 +251,66 @@ func StripTags(s string) string {
 	}
 	s = strings.ReplaceAll(s, "</unit>", "")
 	return s
+}
+
+// goneVariantChance is how often goneText picks a variant instead of the default.
+const goneVariantChance = 0.1
+
+// goneText formats the effect line for a unit removed from the board.
+func goneText(unit string) string {
+	if rand.Float64() >= goneVariantChance { //nolint:gosec
+		return unit + " is gone"
+	}
+
+	return fmt.Sprintf(goneVariants[rand.IntN(len(goneVariants))], unit) //nolint:gosec
+}
+
+// Since you've made it this far, add a line of your own.
+var goneVariants = []string{
+	"%s has turned to dust",
+	"%s finally rests in peace",
+	"%s was swept off the battlefield",
+	"%s has left the chat",
+	"Nothing left of %s",
+	"%s is gone with the wind",
+	"%s is history now",
+	"%s became a legend",
+	"%s logged off",
+	"%s crumbled to bones",
+	"%s went to a better place",
+	"%s was recycled",
+	"Rest in pieces, %s",
+	"%s rage quit",
+	"%s respawned elsewhere",
+	"%s went back to the void",
+	"%s ran out of HP. Again",
+	"%s is now compost",
+	"%s was cleaned up",
+	"%s ghosted everyone",
+	"%s vanished mysteriously",
+	"%s joined the ancestors",
+	"%s says goodbye",
+	"%s became a ghost story",
+	"%s disappeared in a puff",
+	"%s was forgotten",
+	"%s will not be missed",
+	"%s doesn't want any more of this",
+	"%s has had enough",
+	"%s has better things to do",
+	"%s took a day off",
+	"%s forgot why they were here",
+	"%s went home early",
+	"%s found a better game",
+	"%s is not paid enough for this",
+	"%s was never here",
+	"%s left to feed the cat",
+	"%s became a cloud",
+	"%s turned into a potato",
+	"%s unsubscribed",
+	"%s is on vacation now",
+	"%s didn't read the rules",
+	"%s will be back. Probably not",
+	"%s went to buy milk",
+	"%s got what was coming",
+	"%s played stupid games, won stupid prizes",
 }

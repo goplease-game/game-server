@@ -27,7 +27,7 @@ func setupGame(t *testing.T) (*game.Arena, *game.Player, *game.Player) {
 	return ar, p1, p2
 }
 
-func placeUnit(t *testing.T, ar *game.Arena, playerID ds.ID, templateID, atQ, atR int) *game.Unit { //nolint:unparam
+func placeUnit(t *testing.T, ar *game.Arena, playerID ds.ID, templateID, atQ, atR int) *game.Unit {
 	t.Helper()
 
 	_, playerIdx := ar.PlayerByID(playerID)

@@ -89,6 +89,9 @@ var (
 
 	// ErrUnitNotInHand indicates that the requested unit template is not available in the player's hand.
 	ErrUnitNotInHand = errors.New("unit not found in hand")
+
+	// ErrCannotTargetCorpse is returned when an ability that can't affect corpses targets one.
+	ErrCannotTargetCorpse = errors.New("cannot target corpse")
 )
 
 // Arena holds the full state, spatial matrix, turn queues, and metadata of a single active game match.
@@ -457,7 +460,12 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 }
 
 // DealDamageToUnit processes an incoming damage event against a unit, reducing shields first before harming health points.
+// Damage to a corpse goes to DamageCorpse.
 func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStates) {
+	if target.IsDead {
+		return a.DamageCorpse(target, val)
+	}
+
 	defer func() {
 		if !state.IsEmpty() {
 			state.With(triggers.DamageReceived(a, source, target))
@@ -517,7 +525,9 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 				a.Stats.RecordKill(a.CurrentRound, source.ID, target.ID, source.Name, target.Name, source.OwnerID, target.OwnerID)
 			}
 			a.RemoveUnitFromQueue(target.ID)
-			state.ToAll(ApplyState{IsDead: true, ToUnitID: target.ID})
+			target.CurrentHP = CorpseHP
+			target.CurrentShield = 0
+			state.ToAll(ApplyState{IsDead: true, SetHP: new(target.CurrentHP), ToUnitID: target.ID})
 
 			state.With(a.RecalculatePhantomAP())
 		}
@@ -525,6 +535,52 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 
 	return
 }
+
+// DamageCorpse reduces a corpse's HP and removes it from the board when HP reaches 0.
+// Any hit takes at most 1 HP, so a corpse withstands CorpseHP hits (or rounds) whatever the damage.
+// Corpses have no shield and don't fire damage triggers.
+func (a *Arena) DamageCorpse(corpse *Unit, val int) (state ApplyStates) {
+	val = min(val, 1, corpse.CurrentHP)
+	if val <= 0 {
+		return
+	}
+
+	corpse.CurrentHP -= val
+	state.ToAll(
+		ApplyState{ChangeHP: new(-val), ToUnitID: corpse.ID},
+		ApplyState{SetHP: new(corpse.CurrentHP), ToUnitID: corpse.ID},
+	)
+
+	if corpse.CurrentHP <= 0 {
+		state.With(a.removeCorpse(corpse))
+	}
+
+	return
+}
+
+// DecayCorpses takes 1 HP from every corpse on the board. Called at the start of every round.
+func (a *Arena) DecayCorpses() (state ApplyStates) {
+	for _, c := range a.Board.Cells {
+		if c != nil && c.Unit != nil && c.Unit.IsDead {
+			state.With(a.DamageCorpse(c.Unit, 1))
+		}
+	}
+
+	return
+}
+
+// Corpses returns corpses within radius of the given position.
+func (a *Arena) Corpses(from HexCoord, radius int) []*Unit {
+	var units []*Unit
+	for _, c := range a.Board.Cells.InRangeHavingUnit(from, radius) {
+		if c.Unit.IsDead {
+			units = append(units, c.Unit)
+		}
+	}
+
+	return units
+}
+
 
 // RemoveUnitFromQueue extracts a dead or missing unit out of the initiative loop array and shifts indices if needed.
 func (a *Arena) RemoveUnitFromQueue(unitID ds.ID) {
@@ -643,7 +699,7 @@ func (a *Arena) CountEnemiesInRange(u *Unit, rangeN int, atLeastOpt ...int) (cou
 	}
 
 	for to, cell := range a.Board.Cells {
-		if cell.Unit == nil {
+		if cell.Unit == nil || cell.Unit.IsDead {
 			continue
 		}
 		if cell.Unit.IsAlly(u) {
@@ -724,6 +780,14 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 // validateAbilityTargetMode checks the unit at targetAt against ab's TargetMode rules.
 func (a *Arena) validateAbilityTargetMode(caster *Unit, ab ability.Ability, targetAt *HexCoord) error {
 	target := a.UnitAt(*targetAt)
+
+	// Corpses, friendly or enemy, can be targeted only by abilities that hit or move them.
+	if target != nil && target.IsDead {
+		if !ab.TargetsCorpses {
+			return abilityErr(ab.ID, ErrCannotTargetCorpse)
+		}
+		return nil
+	}
 
 	switch ab.TargetMode {
 	case ability.TargetEnemies, ability.TargetEnemiesAndSelf:
@@ -810,6 +874,16 @@ func (a *Arena) playerByID(id ds.ID) (*Player, int) {
 	}
 
 	return nil, -1
+}
+
+// removeCorpse clears the corpse's cell.
+func (a *Arena) removeCorpse(corpse *Unit) (state ApplyStates) {
+	if c := a.Board.Cells[corpse.PosVal()]; c != nil && c.Unit == corpse {
+		c.Unit = nil
+	}
+	state.ToAll(ApplyState{RemoveCorpse: true, ToUnitID: corpse.ID})
+
+	return
 }
 
 func abilityErr(id ability.ID, err error) error {

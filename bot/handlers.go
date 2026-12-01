@@ -23,6 +23,22 @@ func (b *Bot) handleNewGame(data json.RawMessage) {
 		player: ng.Player,
 	}
 
+	// A game started from a snapshot (e.g. a scenario) already has units on the board.
+	for _, u := range ng.Queue {
+		if u == nil {
+			continue
+		}
+		b.addUnitToQueue(u)
+
+		// The board and the queue are decoded separately: make the cell point
+		// to the queue's unit so both see the same updates.
+		if u.Pos != nil && ng.Board != nil {
+			if cell := ng.Board.Cells[*u.Pos]; cell != nil && cell.Unit != nil && cell.Unit.ID == u.ID {
+				cell.Unit = u
+			}
+		}
+	}
+
 	b.reply(api.ReadyToPlay, nil)
 }
 
@@ -74,17 +90,18 @@ func (b *Bot) handlePlayUnit(data json.RawMessage) {
 		log.Printf("[bot] [play_unit] unmarshal error: %s", err)
 		return
 	}
+	b.playingUnitID = load.UnitID
 
 	u := b.unitByID(load.UnitID)
 	if u == nil {
 		log.Printf("[bot] [play_unit] unit %s not found", load.UnitID)
-		b.reply(api.EndTurnAction, nil)
+		b.endTurn()
 		return
 	}
 
 	act := b.simulateUnitTurn(u)
 	if act == nil {
-		b.reply(api.EndTurnAction, nil)
+		b.endTurn()
 		return
 	}
 
@@ -106,7 +123,7 @@ func (b *Bot) handlePlayUnit(data json.RawMessage) {
 		time.Sleep(replyDelay)
 	}
 
-	b.reply(api.EndTurnAction, nil)
+	b.endTurn()
 }
 
 func (b *Bot) handleOpponentUnitMoved(data json.RawMessage) {
@@ -141,22 +158,28 @@ func (b *Bot) handleApplyState(data json.RawMessage) {
 		if st.IsDead {
 			b.killUnit(st.ToUnitID)
 		}
+		if st.RemoveCorpse {
+			b.removeCorpse(st.ToUnitID)
+		}
 		if st.SetPhantomAP != nil {
 			b.state.player.PhantomAP = *st.SetPhantomAP
 		}
 
-		if st.ToUnitID.IsZero() {
+		if st.ToUnitID.IsZero() || st.RemoveCorpse {
 			continue
 		}
 
 		u := b.unitByID(st.ToUnitID)
+		if u == nil {
+			u = b.corpseByID(st.ToUnitID) // e.g. corpse HP decay
+		}
 		if u == nil {
 			log.Printf("[bot] [apply_state] unit %s not found", st.ToUnitID)
 			continue
 		}
 
 		if st.SetHP != nil {
-			u.BaseHP = *st.SetHP
+			u.CurrentHP = *st.SetHP
 		}
 		if st.SetBaseHP != nil {
 			u.BaseHP = *st.SetBaseHP

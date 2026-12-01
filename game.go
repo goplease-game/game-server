@@ -12,6 +12,9 @@ const (
 	MaxPhantomAPPerUnitPerTurn = 3
 	// ApplyImpatienceStatusAfterRound dictates the round threshold after which a fatigue status is forced.
 	ApplyImpatienceStatusAfterRound = 10
+	// CorpseHP is the HP a corpse gets when its unit dies. A corpse loses 1 HP
+	// at the start of every round and is removed from the board at 0 HP.
+	CorpseHP = 3
 )
 
 // RoundPhase represents the current state or stage of the game match loop.

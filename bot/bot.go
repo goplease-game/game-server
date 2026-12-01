@@ -28,6 +28,9 @@ type Bot struct {
 	t        transport
 	playerID ds.ID
 	state    *gameState
+
+	// playingUnitID is the bot's unit whose turn it is playing, if any.
+	playingUnitID ds.ID
 }
 
 // New instantiates and returns a pre-configured Bot runner referencing default connection addresses.
@@ -108,7 +111,7 @@ func (b *Bot) handle(msg api.InMessage) {
 
 		// simply end turn to not block game-loop
 		// TODO add tracer to investigate errors
-		b.reply(api.EndTurnAction, nil)
+		b.endTurn()
 
 	case api.NewGameAction:
 		b.handleNewGame(msg.Data)
@@ -249,4 +252,16 @@ var richardAndPerfectFamily = []string{
 	"Richard Vault Dweller",
 	"Richard Critical Radiation",
 	"Richard Pip Boy Broken",
+}
+
+// endTurn ends the turn of the unit the bot is playing. The server ignores it if that
+// turn is already over (e.g. the unit died), so it can't end the next unit's turn.
+// Does nothing when the bot isn't playing a unit.
+func (b *Bot) endTurn() {
+	if b.playingUnitID.IsNil() {
+		return
+	}
+
+	b.reply(api.EndTurnAction, game.EndTurnPayload{UnitID: b.playingUnitID})
+	b.playingUnitID = ds.NilID
 }

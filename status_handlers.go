@@ -305,6 +305,10 @@ var debuffWardSH = &statusHandler{
 // onOtherStatusApplied, refreshing the duration if the status is already
 // active, and triggering onApply only on the status's first application.
 func ApplyStatusToUnit(a *Arena, st status.Type, from, to *Unit) (state ApplyStates) {
+	if to.IsDead { // corpses don't get statuses
+		return
+	}
+
 	inst := status.ByType(st)
 	if inst == nil {
 		log.Printf("ApplyStatusToUnit: unknown status type %s", st)
