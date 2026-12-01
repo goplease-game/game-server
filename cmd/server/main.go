@@ -15,14 +15,17 @@ import (
 	"time"
 
 	"github.com/goplease-game/game-server"
+	"github.com/goplease-game/game-server/auth"
 	"github.com/goplease-game/game-server/config"
+	"github.com/goplease-game/game-server/report"
 	"github.com/goplease-game/game-server/ws"
 )
 
 func main() {
-	config := config.ParseCLIArgs()
-	log.Printf("server config: host: %s, port: %s, rwTimeout: %s\n\n",
-		config.Host, config.Port, config.RWTimeout.String())
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit,
@@ -32,8 +35,10 @@ func main() {
 		syscall.SIGQUIT, // kill -SIGQUIT
 	)
 
-	hub := ws.NewHub()
-	gs := ws.NewGameServer(hub)
+	reporter := report.NewReporter(cfg.ContentServer.URL, cfg.ContentServer.AuthToken)
+
+	hub := ws.NewHub(newTicketVerifier(cfg.GameTicket.PublicKey))
+	gs := ws.NewGameServer(hub, reporter)
 
 	go hub.Run()
 	go gs.Run()
@@ -50,12 +55,12 @@ func main() {
 		}
 	})
 
-	addr := net.JoinHostPort(config.Host, config.Port)
+	addr := net.JoinHostPort(cfg.Server.Host, cfg.Server.Port)
 	server := &http.Server{
 		Addr:         addr,
 		Handler:      withCORS(mux),
-		ReadTimeout:  config.RWTimeout,
-		WriteTimeout: config.RWTimeout,
+		ReadTimeout:  cfg.Server.RWTimeout,
+		WriteTimeout: cfg.Server.RWTimeout,
 	}
 
 	serverErrors := make(chan error, 1)
@@ -84,8 +89,31 @@ func main() {
 			_ = server.Close()
 		}
 
+		// Give queued match reports a moment to reach the content server;
+		// anything left is logged in full by the reporter.
+		reportCtx, reportCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer reportCancel()
+		reporter.Close(reportCtx)
+
 		log.Println("[goplease] bye")
 	}
+}
+
+// newTicketVerifier returns nil when no key is configured, so that everyone
+// plays as a guest. A key that is set but broken stops the server: silently
+// treating every signed-in player as a guest would be worse.
+func newTicketVerifier(publicKey string) *auth.Verifier {
+	if publicKey == "" {
+		log.Printf("[goplease] game_ticket.public_key is not set, all players connect as guests")
+		return nil
+	}
+
+	key, err := auth.ParsePublicKey(publicKey)
+	if err != nil {
+		log.Fatalf("[goplease] game_ticket.public_key: %v", err)
+	}
+
+	return auth.NewVerifier(key)
 }
 
 func withCORS(next http.Handler) http.Handler {

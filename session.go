@@ -29,9 +29,26 @@ type Session struct {
 	unitCache  map[ds.ID]*Unit
 	Log        *Log
 	timers     map[ds.ID]*time.Timer
-	OnGameOver func()
+	OnGameOver func(Result)
 
 	mu sync.Mutex
+}
+
+// EndReason describes how a match ended.
+type EndReason string
+
+const (
+	// EndReasonNormal means one side lost all of its units.
+	EndReasonNormal EndReason = "normal"
+	// EndReasonSurrender means a player surrendered.
+	EndReasonSurrender EndReason = "surrender"
+)
+
+// Result is passed to Session.OnGameOver when a match ends.
+type Result struct {
+	// WinnerIndex is the index of the winner in Arena.Players.
+	WinnerIndex int
+	Reason      EndReason
 }
 
 // NewSession creates a Session for the given players and starts the
@@ -297,8 +314,9 @@ func (s *Session) handleSurrender(playerID ds.ID) {
 	s.send(playerID, api.OutMessage{Action: api.YouLoseAction, Data: s.Arena.Stats})
 	s.sendToOpponent(playerID, api.OutMessage{Action: api.OppSurrenderedAction, Data: s.Arena.Stats})
 
-	if s.OnGameOver != nil {
-		s.OnGameOver()
+	_, loserIdx := s.Arena.PlayerByID(playerID)
+	if s.OnGameOver != nil && loserIdx >= 0 {
+		s.OnGameOver(Result{WinnerIndex: 1 - loserIdx, Reason: EndReasonSurrender})
 	}
 }
 
@@ -441,7 +459,7 @@ func (s *Session) checkAndHandleGameOver() bool {
 	s.Arena.Phase = GameOverPhase
 	s.cancelTimer(s.Arena.ID)
 	if s.OnGameOver != nil {
-		s.OnGameOver()
+		s.OnGameOver(Result{WinnerIndex: 1 - loserIdx, Reason: EndReasonNormal})
 	}
 
 	return true

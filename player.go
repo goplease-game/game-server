@@ -17,6 +17,12 @@ type Player struct {
 	UnitsPlacedThisRound int `json:"-"`
 
 	Ready bool `json:"-"`
+
+	// IsBot is set for computer-controlled players.
+	IsBot bool `json:"-"`
+	// UserID is the content-server account behind this player.
+	// Nil for guests and bots.
+	UserID ds.ID `json:"-"`
 }
 
 // NewPlayer creates a new Player with the given id, name, seat index, and

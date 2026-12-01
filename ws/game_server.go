@@ -10,6 +10,7 @@ import (
 	"github.com/goplease-game/game-server/api"
 	"github.com/goplease-game/game-server/ds"
 	"github.com/goplease-game/game-server/match"
+	"github.com/goplease-game/game-server/report"
 )
 
 // GameServer wires the WebSocket communication layer with the core game domain.
@@ -17,17 +18,20 @@ type GameServer struct {
 	hub           *Hub
 	matchmaker    *match.Matchmaker
 	log           *ActionLogger
+	reporter      *report.Reporter
 	sessions      sync.Map // ds.ID → *game.Session
 	playerSession sync.Map // ds.ID → *game.Session
 }
 
 // NewGameServer instantiates and returns a fully initialized GameServer.
-func NewGameServer(hub *Hub) *GameServer {
+// Finished matches are sent to reporter.
+func NewGameServer(hub *Hub, reporter *report.Reporter) *GameServer {
 	gs := &GameServer{
-		hub: hub,
-		log: NewActionLogger(true),
+		hub:      hub,
+		log:      NewActionLogger(true),
+		reporter: reporter,
 	}
-	gs.matchmaker = match.New(gs.notifyMatchFound)
+	gs.matchmaker = match.New(gs.notifyMatchFound, gs.profileOf)
 	return gs
 }
 
@@ -45,11 +49,30 @@ func (gs *GameServer) Run() {
 	}
 }
 
+// profileOf returns the signed-in user behind a connected player.
+func (gs *GameServer) profileOf(playerID ds.ID) (match.Profile, bool) {
+	c := gs.hub.ClientByPlayerID(playerID)
+	if c == nil || c.Identity == nil {
+		return match.Profile{}, false
+	}
+
+	return match.Profile{UserID: c.Identity.UserID, Username: c.Identity.Username}, true
+}
+
 // onConnect sends the connected message to a newly joined client.
 func (gs *GameServer) onConnect(c *Client) {
+	resp := ConnectedResponse{PlayerID: c.PlayerID}
+	if c.Identity != nil {
+		resp.UserID = c.Identity.UserID
+		resp.Username = c.Identity.Username
+	}
+	if c.AuthError != nil {
+		resp.AuthError = c.AuthError.Error()
+	}
+
 	c.Send(api.OutMessage{
 		Action: api.ConnectedAction,
-		Data:   ConnectedResponse{PlayerID: c.PlayerID},
+		Data:   resp,
 	})
 }
 
@@ -119,7 +142,9 @@ func (gs *GameServer) startSession(arena *game.Arena, c *Client) {
 		p1 := arena.Players[0]
 		p2 := arena.Players[1]
 		session := game.NewSessionFromSnapshot(arena)
-		session.OnGameOver = func() {
+		session.OnGameOver = func(res game.Result) {
+			gs.reporter.Report(report.NewMatchReport(arena, res))
+
 			gs.sessions.Delete(arena.ID)
 			gs.playerSession.Delete(p1.ID)
 			gs.playerSession.Delete(p2.ID)
@@ -195,6 +220,14 @@ func errMsg(msg string) api.OutMessage {
 // ConnectedResponse is sent to a client after successfully joining the server.
 type ConnectedResponse struct {
 	PlayerID ds.ID `json:"player_id"`
+
+	// UserID and Username are set when the client presented a valid game
+	// ticket; otherwise the client plays as a guest.
+	UserID   ds.ID  `json:"user_id,omitzero"`
+	Username string `json:"username,omitempty"`
+
+	// AuthError explains why a presented ticket was rejected.
+	AuthError string `json:"auth_error,omitempty"`
 }
 
 // DisconnectResponse is broadcast when a participant drops connection mid-game.

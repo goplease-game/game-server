@@ -47,6 +47,19 @@ type queueEntry struct {
 	isBot    bool
 }
 
+// Profile is the signed-in user behind a player connection.
+type Profile struct {
+	UserID   ds.ID
+	Username string
+}
+
+// ProfileFunc returns the signed-in user for a player, or false for guests.
+type ProfileFunc func(playerID ds.ID) (Profile, bool)
+
+// ErrSameUser is returned when a user tries to join their own friend room
+// from another connection.
+var ErrSameUser = errors.New("cannot play against yourself")
+
 // Matchmaker pairs players, manages active arenas, and spawns bots for players who wait too long.
 type Matchmaker struct {
 	mu          sync.Mutex
@@ -54,14 +67,17 @@ type Matchmaker struct {
 	arenas      sync.Map // ds.ID → *game.Arena
 	playerArena sync.Map // ds.ID → *game.Arena
 	notify      Callback
+	profile     ProfileFunc
 	playerCount atomic.Int64
 	friendRooms sync.Map // string → friendRoom
 }
 
 // New creates a Matchmaker and starts the background queue watcher.
-func New(notify Callback) *Matchmaker {
+// profile tells signed-in players from guests; it may be nil.
+func New(notify Callback, profile ProfileFunc) *Matchmaker {
 	mm := &Matchmaker{
-		notify: notify,
+		notify:  notify,
+		profile: profile,
 	}
 	go mm.watchQueue()
 	return mm
@@ -79,12 +95,22 @@ func (mm *Matchmaker) Enqueue(playerID ds.ID, isBot bool, cb Callback) {
 		}
 	}
 
-	if len(mm.queue) > 0 {
-		opponent := mm.queue[0]
-		mm.queue = mm.queue[1:]
+	// Pair with the longest-waiting player that is not the same user
+	// signed in from another connection.
+	opponentIdx := -1
+	for i, e := range mm.queue {
+		if !mm.sameUser(e.playerID, playerID) {
+			opponentIdx = i
+			break
+		}
+	}
 
-		p1 := mm.newPlayer(opponent.playerID, mm.nextPlayerName(), 0)
-		p2 := mm.newPlayer(playerID, mm.nameFor(isBot), 1)
+	if opponentIdx >= 0 {
+		opponent := mm.queue[opponentIdx]
+		mm.queue = append(mm.queue[:opponentIdx], mm.queue[opponentIdx+1:]...)
+
+		p1 := mm.newPlayer(opponent.playerID, mm.nameFor(opponent.isBot), 0, opponent.isBot)
+		p2 := mm.newPlayer(playerID, mm.nameFor(isBot), 1, isBot)
 		arena := mm.createArena(p1, p2)
 
 		log.Printf("[match] paired %s vs %s in arena %s", opponent.playerID, playerID, arena.ID)
@@ -173,11 +199,17 @@ func (mm *Matchmaker) JoinFriendRoom(code string, playerID ds.ID, cb Callback) e
 		return ErrFriendRoomExpired
 	}
 
+	// Keep the room open: the owner is still waiting for someone else.
+	if mm.sameUser(room.entry.playerID, playerID) {
+		return ErrSameUser
+	}
+
 	mm.friendRooms.Delete(code)
 
-	p1 := mm.newPlayer(room.entry.playerID, mm.nextPlayerName(), 0)
-	p2 := mm.newPlayer(playerID, mm.nextPlayerName(), 1)
+	p1 := mm.newPlayer(room.entry.playerID, mm.nextPlayerName(), 0, false)
+	p2 := mm.newPlayer(playerID, mm.nextPlayerName(), 1, false)
 	arena := mm.createArena(p1, p2)
+	arena.Friendly = true
 
 	log.Printf("[match] friend game started: %s vs %s in arena %s (code %s)",
 		room.entry.playerID, playerID, arena.ID, code)
@@ -260,9 +292,39 @@ func (mm *Matchmaker) createArena(p1, p2 *game.Player) *game.Arena {
 }
 
 // newPlayer creates a player with the given ID, name, and starting deck.
-func (mm *Matchmaker) newPlayer(playerID ds.ID, name string, index int) *game.Player {
+func (mm *Matchmaker) newPlayer(playerID ds.ID, name string, index int, isBot bool) *game.Player {
 	deck := game.StartingUnits(playerID)
-	return game.NewPlayer(playerID, name, index, deck)
+	p := game.NewPlayer(playerID, name, index, deck)
+	p.IsBot = isBot
+
+	if prof, ok := mm.profileOf(playerID); ok && !isBot {
+		p.UserID = prof.UserID
+		p.Name = prof.Username
+	}
+
+	return p
+}
+
+// profileOf returns the signed-in user behind playerID, if any.
+func (mm *Matchmaker) profileOf(playerID ds.ID) (Profile, bool) {
+	if mm.profile == nil {
+		return Profile{}, false
+	}
+
+	return mm.profile(playerID)
+}
+
+// sameUser reports whether two player connections belong to the same person:
+// the same connection, or the same signed-in user on two connections.
+func (mm *Matchmaker) sameUser(a, b ds.ID) bool {
+	if a == b {
+		return true
+	}
+
+	pa, okA := mm.profileOf(a)
+	pb, okB := mm.profileOf(b)
+
+	return okA && okB && pa.UserID == pb.UserID
 }
 
 // nameFor returns a bot name or the next sequential player name.
