@@ -129,7 +129,7 @@ func gangUpHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) 
 	dealDmg := e.By.CurrentAtk
 	pos := e.By.PosVal().Opposite(target.PosVal())
 	u := a.UnitAt(pos)
-	if u != nil && u.IsAlly(e.By) {
+	if u != nil && u.Alive() && u.IsAlly(e.By) {
 		dealDmg += e.Ab.Effect.BonusDamage
 	}
 
@@ -141,8 +141,9 @@ func gangUpHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) 
 func eliminateHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
 
+	wasAlive := target.Alive() // finishing off a corpse gives no AP
 	state.With(a.DealDamageToUnit(e.By, target, e.Ab.Effect.DealDamage))
-	if target.IsDead {
+	if wasAlive && target.IsDead {
 		ap := e.Ab.Effect.AddAP
 		e.By.CurrentAP += ap
 		state.ToAll(
@@ -286,6 +287,7 @@ func equalizeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error
 // idolihuSpinHandler sweeps the adjacent area, dealing direct damage to all caught enemy targets.
 func idolihuSpinHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	units := a.EnemiesInRange(e.By, e.Ab.AreaRadius)
+	units = append(units, a.Corpses(e.By.PosVal(), e.Ab.AreaRadius)...)
 	for _, u := range units {
 		state.With(a.DealDamageToUnit(e.By, u, e.By.CurrentAtk))
 	}
@@ -298,7 +300,7 @@ func piercingShotHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err e
 	cells := a.Board.Cells.Line(e.By.PosVal(), e.At, e.Ab.AreaRadius)
 	for _, c := range cells {
 		unit := a.UnitAt(c.Coord)
-		if unit != nil && unit.IsEnemy(e.By) {
+		if unit != nil && (unit.IsDead || unit.IsEnemy(e.By)) {
 			state.With(a.DealDamageToUnit(e.By, unit, e.Ab.Effect.DealDamage))
 		}
 	}

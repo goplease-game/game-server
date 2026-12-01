@@ -80,6 +80,14 @@ func NewSessionFromSnapshot(arena *Arena) *Session {
 			uCache[u.ID] = u
 		}
 	}
+	// Corpses are on the board but not in the queue.
+	if arena.Board != nil {
+		for _, c := range arena.Board.Cells {
+			if c != nil && c.Unit != nil {
+				uCache[c.Unit.ID] = c.Unit
+			}
+		}
+	}
 
 	if arena.Stats == nil {
 		arena.Stats = NewGameStats(time.Now())
@@ -127,7 +135,7 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 	case api.UnitMovedAction:
 		s.handleUnitMoved(playerID, data)
 	case api.EndTurnAction:
-		s.handleEndTurn(playerID)
+		s.handleEndTurn(playerID, data)
 	case api.UseAbilityAction:
 		s.handleUseAbility(playerID, data)
 	case api.SurrenderAction:
@@ -223,7 +231,22 @@ func (s *Session) handleUnitMoved(playerID ds.ID, data json.RawMessage) {
 }
 
 // handleEndTurn ends the current unit's turn and advances the game loop.
-func (s *Session) handleEndTurn(playerID ds.ID) {
+func (s *Session) handleEndTurn(playerID ds.ID, data json.RawMessage) {
+	var req EndTurnPayload
+	if len(data) > 0 && string(data) != "null" {
+		err := json.Unmarshal(data, &req)
+		if err != nil {
+			s.sendErr(playerID, "invalid end_turn payload")
+			return
+		}
+	}
+
+	// A late end_turn for a unit whose turn is already over (e.g. it died).
+	if !req.UnitID.IsNil() && req.UnitID != s.Arena.ActiveUnitID {
+		log.Printf("[session] end_turn for %s ignored, active unit is %s", req.UnitID, s.Arena.ActiveUnitID)
+		return
+	}
+
 	s.cancelTimer(s.Arena.ID)
 
 	u := s.Arena.unitByID(s.Arena.ActiveUnitID)
@@ -261,16 +284,23 @@ func (s *Session) handleUseAbility(playerID ds.ID, data json.RawMessage) {
 		return
 	}
 
+	actingID := s.Arena.ActiveUnitID
+
 	states, err := s.Arena.UseAbility(req, playerID)
 	if err != nil {
 		s.sendErr(playerID, err.Error())
 		return
 	}
 
-	u := s.Arena.unitByID(req.UnitID)
+	// The caster may have died during its own ability (e.g. to a Cover Fire
+	// counter-attack). Then its states still go out and the turn moves on.
+	defer s.advanceIfActingUnitDied(actingID)
+
+	// The cache also has dead units.
+	u := s.unitCache[req.UnitID]
 	if u == nil {
-		err = ErrUnitNotFound
-		s.sendErr(playerID, err.Error())
+		log.Printf("[session] use_ability: unit %s not in cache", req.UnitID)
+		s.broadcastStates(playerID, states)
 		return
 	}
 
@@ -294,6 +324,23 @@ func (s *Session) handleUseAbility(playerID ds.ID, data json.RawMessage) {
 	}
 
 	s.broadcastStates(playerID, states)
+}
+
+// advanceIfActingUnitDied starts the next turn when the unit acting since
+// actingID died mid-turn. Its turn is over, so nobody has to end it: the
+// queue already points at the next unit (see Arena.RemoveUnitFromQueue).
+func (s *Session) advanceIfActingUnitDied(actingID ds.ID) {
+	if s.Arena.Phase == GameOverPhase || actingID.IsNil() {
+		return
+	}
+
+	u := s.unitCache[actingID]
+	if u == nil || u.Alive() {
+		return
+	}
+
+	s.cancelTimer(s.Arena.ID)
+	s.advanceGameLoop()
 }
 
 // handleSurrender ends the match with the surrendering player losing.
@@ -432,6 +479,7 @@ func (s *Session) startNewRound() {
 	ar.Players[1].UnitsPlacedThisRound = 0
 
 	s.broadcast(api.OutMessage{Action: api.NewRound})
+	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.DecayCorpses())
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.RecalculatePhantomAP())
 	s.advanceGameLoop()
 }
@@ -609,6 +657,9 @@ func (s *Session) logState(st ApplyState) {
 	}
 	if st.IsDead {
 		s.Log.LogEffect(unit + " died")
+	}
+	if st.RemoveCorpse {
+		s.Log.LogEffect(goneText(unit))
 	}
 	if st.UseAbility != nil {
 		ab := ability.ByID(st.UseAbility.AbilityID)

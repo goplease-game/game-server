@@ -38,7 +38,8 @@ type ApplyState struct {
 
 	// Statuses and effects
 	IsDead        bool           `json:"is_dead,omitempty"`
-	AddStatus     *status.Type   `json:"add_status,omitempty"`
+	RemoveCorpse  bool           `json:"remove_corpse,omitempty"` // corpse is gone from the board
+	AddStatus    *status.Type   `json:"add_status,omitempty"`
 	AddStatusMeta map[string]any `json:"add_status_meta,omitempty"`
 	RemoveStatus  *status.Type   `json:"remove_status,omitempty"`
 

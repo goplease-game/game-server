@@ -248,7 +248,7 @@ func countEnemiesInRangeFrom(b *Bot, center game.HexCoord, u *game.Unit, radius 
 	count := 0
 	cells := b.state.board.Cells.InRange(center, radius)
 	for _, c := range cells {
-		if c.Unit != nil && c.Unit.IsEnemy(u) {
+		if c.Unit != nil && c.Unit.Alive() && c.Unit.IsEnemy(u) {
 			count++
 		}
 	}

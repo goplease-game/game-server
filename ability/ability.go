@@ -68,6 +68,10 @@ type Ability struct {
 	Area       AreaType       `json:"area"`
 	AreaRadius int            `json:"area_radius"`
 
+	// TargetsCorpses reports whether the ability can hit or move corpses,
+	// both friendly and enemy, regardless of TargetMode.
+	TargetsCorpses bool `json:"targets_corpses"`
+
 	Effect Effect `json:"effect"`
 }
 

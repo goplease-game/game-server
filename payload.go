@@ -50,6 +50,13 @@ type UseAbilityPayload struct {
 	Target    *HexCoord  `json:"target,omitempty"`
 }
 
+// EndTurnPayload is the optional payload for ending a turn. UnitID names the unit
+// whose turn the player means to end, so an end_turn that arrives after the turn
+// has already moved on (e.g. the unit died) is ignored instead of ending the next one.
+type EndTurnPayload struct {
+	UnitID ds.ID `json:"unit_id,omitzero"`
+}
+
 // ActiveUnitChangedPayload is the payload broadcast when the active unit changes.
 type ActiveUnitChangedPayload struct {
 	UnitID ds.ID `json:"unit_id"`

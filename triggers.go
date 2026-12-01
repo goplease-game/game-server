@@ -216,6 +216,10 @@ func useOpportunityAbility(a *Arena, source, target *Unit) (state ApplyStates) {
 
 	cells := a.Board.Cells.InRangeHavingUnitAbility(target.PosVal(), ab.Range, id)
 	for _, c := range cells {
+		if !target.Alive() { // the hit (or a previous follow-up) killed it, don't hit the corpse
+			return
+		}
+
 		u := c.Unit
 		if !u.Alive() || u.IsEnemy(source) {
 			continue
@@ -280,6 +284,10 @@ func useFocusFieldAbility(a *Arena, unit *Unit) (st ApplyStates) {
 
 // useBottomlessVialAbility expands maximum HP parameters and heals an ally unit when they receive a hit.
 func useBottomlessVialAbility(a *Arena, _, target *Unit) (st ApplyStates) {
+	if !target.Alive() { // the hit killed it, a corpse gets no max HP or healing
+		return
+	}
+
 	id := ability.BottomlessVial
 	ab := ability.ByID(id)
 

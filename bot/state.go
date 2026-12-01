@@ -103,8 +103,34 @@ func (b *Bot) unitByID(id ds.ID) *game.Unit {
 	return nil
 }
 
+// corpseByID looks up a corpse on the board by its unit ID.
+func (b *Bot) corpseByID(id ds.ID) *game.Unit {
+	for _, cell := range b.state.board.Cells {
+		if cell != nil && cell.Unit != nil && cell.Unit.IsDead && cell.Unit.ID == id {
+			return cell.Unit
+		}
+	}
+
+	return nil
+}
+
+// removeCorpse clears the cell of a corpse that is gone from the board.
+func (b *Bot) removeCorpse(id ds.ID) {
+	u := b.corpseByID(id)
+	if u == nil || u.Pos == nil {
+		return
+	}
+
+	if cell := b.state.board.Cells[*u.Pos]; cell != nil && cell.Unit == u {
+		cell.Unit = nil
+	}
+}
+
 func (b *Bot) moveUnit(unitID ds.ID, to game.HexCoord) {
 	u := b.unitByID(unitID)
+	if u == nil {
+		u = b.corpseByID(unitID) // corpses can be pushed or swapped
+	}
 	if u == nil {
 		log.Printf("[bot] moveUnit: unit %s not found", unitID)
 		return
