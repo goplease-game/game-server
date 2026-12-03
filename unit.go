@@ -27,8 +27,7 @@ var (
 type Unit struct {
 	ID ds.ID `json:"id"`
 	// TemplateID is the unit's slot in its party, 1–6. It tells a player's
-	// units apart in hand; in the default party it is also the hero's ID
-	// the bot knows (see bot.BasID and the rest).
+	// units apart in hand and says nothing about the hero.
 	TemplateID  int    `json:"template_id"`
 	OwnerID     ds.ID  `json:"owner_id"`
 	Name        string `json:"name"`
