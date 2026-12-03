@@ -56,7 +56,11 @@ func (gs *GameServer) profileOf(playerID ds.ID) (match.Profile, bool) {
 		return match.Profile{}, false
 	}
 
-	return match.Profile{UserID: c.Identity.UserID, Username: c.Identity.Username}, true
+	return match.Profile{
+		UserID:   c.Identity.UserID,
+		Username: c.Identity.Username,
+		Party:    c.Identity.Party,
+	}, true
 }
 
 // onConnect sends the connected message to a newly joined client.

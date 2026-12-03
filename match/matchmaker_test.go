@@ -8,6 +8,7 @@ import (
 	game "github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ds"
 	"github.com/goplease-game/game-server/match"
+	"github.com/goplease-game/game-server/party"
 )
 
 // profiles maps player connections to signed-in users for the test.
@@ -47,6 +48,42 @@ func TestEnqueueUsesProfiles(t *testing.T) {
 		}
 		if a.Friendly {
 			t.Error("matchmaking game must not be friendly")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("players were not paired")
+	}
+}
+
+func TestEnqueueGivesEachPlayerTheirParty(t *testing.T) {
+	own := party.Default()
+	own.Units[0].Name = "Basil"
+	own.Units[0].Portrait = "july"
+
+	alice := match.Profile{UserID: ds.NewID(), Username: "alice", Party: &own}
+	p1, p2 := ds.NewID(), ds.NewID()
+
+	mm := match.New(noop, profiles{p1: alice}.lookup)
+	cb, arenas := paired(t)
+
+	mm.Enqueue(p1, false, cb)
+	mm.Enqueue(p2, false, cb)
+
+	select {
+	case a := <-arenas:
+		mine, guest := a.Players[0].Units, a.Players[1].Units
+		if len(mine) != party.Size || len(guest) != party.Size {
+			t.Fatalf("got %d and %d units, want %d each", len(mine), len(guest), party.Size)
+		}
+		if mine[0].Name != "Basil" || mine[0].Portrait != "july" || mine[0].TemplateID != 1 {
+			t.Errorf("signed-in player's first unit = %+v", mine[0])
+		}
+		if guest[0].Name != party.Default().Units[0].Name {
+			t.Errorf("guest's first unit = %q, want the default party", guest[0].Name)
+		}
+		for _, u := range mine {
+			if u.OwnerID != a.Players[0].ID {
+				t.Errorf("%s belongs to %s, want %s", u.Name, u.OwnerID, a.Players[0].ID)
+			}
 		}
 	case <-time.After(time.Second):
 		t.Fatal("players were not paired")
