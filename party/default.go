@@ -1,18 +1,31 @@
 package party
 
 import (
-	"slices"
-
 	ab "github.com/goplease-game/game-server/ability"
 )
 
-// Portraits lists the portrait keys a unit can use. The client draws
-// portrait "x" from units/x.png.
-var Portraits = []string{"bas", "grit", "fletch", "silver", "mist", "july"}
+// MaxPortraitLen is the longest portrait key.
+const MaxPortraitLen = 40
 
-// ValidPortrait reports whether key is a known portrait.
+// ValidPortrait reports whether key can name a portrait: 1 to
+// MaxPortraitLen lowercase letters, digits, "-" and "_".
+// The portraits themselves are files in the client, units/<key>.png, so
+// the server does not know which exist; the client draws a default one for
+// a key it lacks.
 func ValidPortrait(key string) bool {
-	return slices.Contains(Portraits, key)
+	if key == "" || len(key) > MaxPortraitLen {
+		return false
+	}
+
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 // DefaultName is the name of the built-in party. It is longer than

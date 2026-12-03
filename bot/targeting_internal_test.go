@@ -150,3 +150,71 @@ func assertHits(t *testing.T, act *simAction, id ability.ID, target *game.Unit) 
 		t.Fatalf("hit %v, want %v", *act.useAbility.target, target.PosVal())
 	}
 }
+
+func TestExecuteCountsExecutioner(t *testing.T) {
+	u := testUnit(botOwner, -2, 0, 10, 3, 3, ability.BasicMeleeAttack)
+	e := enemy(-1, 0, 10, 1)
+	e.CurrentHP = 4 // wounded below half: 3 ATK + 1 kills
+	b := testBot(u, e)
+
+	if act := b.scenarioExecute(u); act != nil {
+		t.Fatal("without Executioner 3 damage cannot kill 4 HP")
+	}
+
+	u.Abilities = append(u.Abilities, ability.Executioner)
+	assertHits(t, b.scenarioExecute(u), ability.BasicMeleeAttack, e)
+}
+
+func TestExecuteCountsSteadyAimOnlyStandingStill(t *testing.T) {
+	u := testUnit(botOwner, -2, 0, 10, 3, 2, ability.BasicRangeAttack, ability.SteadyAim)
+	inRange := enemy(1, 0, 4, 1) // 3 cells: hit from where it stands
+	b := testBot(u, inRange)
+
+	assertHits(t, b.scenarioExecute(u), ability.BasicRangeAttack, inRange)
+
+	far := testUnit(botOwner, -4, 2, 10, 3, 2, ability.BasicRangeAttack, ability.SteadyAim)
+	target := enemy(1, 0, 4, 1) // must walk to reach it: no bonus
+	b = testBot(far, target)
+	if act := b.scenarioExecute(far); act != nil {
+		t.Fatal("Steady Aim counted after a move")
+	}
+}
+
+func TestVenomBladePrefersShieldedTarget(t *testing.T) {
+	u := testUnit(botOwner, -2, 0, 10, 3, 3, ability.BasicMeleeAttack, ability.VenomBlade)
+	weak := enemy(-1, 0, 6, 1)
+	shielded := enemy(-2, 1, 12, 1)
+	shielded.CurrentShield = 6
+	b := testBot(u, weak, shielded)
+
+	act := b.simulateUnitTurn(u)
+	assertHits(t, act, ability.VenomBlade, shielded)
+}
+
+func TestDisruptGoesForTheHealer(t *testing.T) {
+	u := testUnit(botOwner, -2, 0, 10, 1, 3, ability.BasicMeleeAttack, ability.Disrupt)
+	brute := testUnit(oppOwner, 1, 0, 10, 4, 3, ability.BasicMeleeAttack, ability.PowerPush, ability.GangUp)
+	healer := testUnit(oppOwner, 1, -1, 10, 1, 3, ability.BasicMagicAttack, ability.Heal)
+	b := testBot(u, brute, healer)
+
+	act := b.simulateUnitTurn(u)
+	assertHits(t, act, ability.Disrupt, healer)
+}
+
+func TestHasteWhenNobodyIsInReach(t *testing.T) {
+	u := testUnit(botOwner, -4, 2, 10, 1, 2, ability.BasicRangeAttack, ability.Haste)
+	melee := testUnit(botOwner, -4, 3, 10, 3, 2, ability.BasicMeleeAttack)
+	far := enemy(4, -2, 10, 1)
+	b := testBot(u, melee, far)
+
+	act := b.simulateUnitTurn(u)
+	if act == nil || act.useAbility == nil || act.useAbility.abilityID != ability.Haste {
+		t.Fatalf("want Haste, got %+v", act)
+	}
+	if act.moveUnit == nil {
+		t.Fatal("want a step towards the enemy before Haste")
+	}
+	if *act.useAbility.target != melee.PosVal() {
+		t.Fatalf("hasted %v, want the melee ally at %v", *act.useAbility.target, melee.PosVal())
+	}
+}

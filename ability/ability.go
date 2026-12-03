@@ -50,6 +50,8 @@ const (
 	TargetEnemiesAndSelf TargetMode = "enemies_and_self"
 	TargetAny            TargetMode = "any"
 	TargetAnyAndSelf     TargetMode = "any_and_self"
+	// TargetCorpses takes only a corpse, friendly or enemy, as the target.
+	TargetCorpses TargetMode = "corpses"
 )
 
 // AttackReq is the attack type a unit must have to take the ability.
@@ -101,15 +103,17 @@ type Ability struct {
 
 // Effect describes the mechanical changes applied to targets upon ability execution.
 type Effect struct {
-	HealHP        int         `json:"heal_hp"`
-	AddHP         int         `json:"add_hp"`
-	AddShield     int         `json:"add_shield"`
-	AddAP         int         `json:"add_ap"`
-	AddAtk        int         `json:"add_atk"`
-	DealDamage    int         `json:"deal_damage"`
-	DealAltDamage int         `json:"deal_alt_damage"`
-	BonusDamage   int         `json:"bonus_damage"`
-	ApplyStatus   status.Type `json:"apply_status"`
+	HealHP        int `json:"heal_hp"`
+	AddHP         int `json:"add_hp"`
+	AddShield     int `json:"add_shield"`
+	AddAP         int `json:"add_ap"`
+	AddAtk        int `json:"add_atk"`
+	DealDamage    int `json:"deal_damage"`
+	DealAltDamage int `json:"deal_alt_damage"`
+	BonusDamage   int `json:"bonus_damage"`
+	// Pull is how many cells the target is pulled towards the caster.
+	Pull        int         `json:"pull"`
+	ApplyStatus status.Type `json:"apply_status"`
 }
 
 // ByID retrieves an Ability by its identifier from the global register.
@@ -150,6 +154,8 @@ var catalogOrder = []ID{
 	ShadowStep, GangUp, Eliminate, Opportunity,
 	Translocation, TimeWarp, Purge, FocusField,
 	Heal, Equalize, Purify, BottomlessVial,
+	VenomBlade, Haste, Disrupt, Executioner, Bodyguard, SteadyAim,
+	GrapplingHook, CorpseExplosion, Fireball,
 }
 
 // Kind returns which unit slot the ability fits.

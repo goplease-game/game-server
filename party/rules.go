@@ -54,7 +54,7 @@ func CheckUnit(u *Unit) []Problem {
 	}
 
 	if !ValidPortrait(u.Portrait) {
-		add("portrait", "is unknown")
+		add("portrait", "must be lowercase letters, digits, - or _")
 	}
 
 	if !u.AttackType.Valid() {

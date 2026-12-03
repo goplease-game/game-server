@@ -35,6 +35,14 @@ var abilityHandlers = map[ability.ID]func(a *Arena, e abilityUsedEvent) (ApplySt
 	ability.Heal:     healHandler,
 	ability.Equalize: equalizeHandler,
 	ability.Purify:   purifyHandler,
+
+	ability.VenomBlade: venomBladeHandler,
+	ability.Haste:      hasteHandler,
+	ability.Disrupt:    disruptHandler,
+
+	ability.GrapplingHook:   grapplingHookHandler,
+	ability.CorpseExplosion: corpseExplosionHandler,
+	ability.Fireball:        fireballHandler,
 }
 
 // abilityUsedEvent encapsulates the context of an ability execution, including the caster, ability data, and target.
@@ -47,7 +55,7 @@ type abilityUsedEvent struct {
 // basicAttackHandler processes standard direct single-target attacks using the caster's default attack attribute.
 func basicAttackHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
-	state = a.DealDamageToUnit(e.By, target, e.By.CurrentAtk)
+	state = a.DealDamageToUnit(e.By, target, e.By.CurrentAtk+steadyAimBonus(e.By))
 	return
 }
 
@@ -167,6 +175,7 @@ func translocationHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err 
 	a.Board.Cells[to].Unit = nil
 
 	e.By.Pos = &to
+	e.By.movedThisTurn = true
 	a.Board.Cells[to].Unit = e.By
 
 	target.Pos = &from
@@ -223,6 +232,7 @@ func healHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 
 	return healUnit(a, target, e.Ab.Effect.HealHP), nil
 }
+
 // equalizeHandler sums the current health of nearby allies and redistributes it evenly across them.
 func equalizeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	var sumHP int
@@ -321,6 +331,7 @@ func battleCryHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err erro
 // shadowStepHandler blinks the caster to a designated coordinate, increasing attack attributes if enemies are nearby.
 func shadowStepHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	a.relocateUnit(e.By, e.At)
+	e.By.movedThisTurn = true
 
 	enemies := a.EnemiesInRange(e.By, e.Ab.AreaRadius)
 	if len(enemies) > 0 {
@@ -381,6 +392,98 @@ func healUnit(a *Arena, u *Unit, amount int) (state ApplyStates) {
 		ApplyState{ChangeHP: new(applied), ToUnitID: u.ID},
 		ApplyState{SetHP: new(u.CurrentHP), ToUnitID: u.ID},
 	)
+
+	return
+}
+
+// venomBladeHandler poisons the target; see poisonedSH. The poison's
+// strength is its duration, so the clients get it right after the status.
+func venomBladeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
+	target := a.UnitAt(e.At)
+	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
+
+	if sv, ok := target.Statuses[status.Poisoned]; ok {
+		state.ToAll(ApplyState{
+			SetStatusDuration: map[status.Type]int{status.Poisoned: sv.Duration},
+			ToUnitID:          target.ID,
+		})
+	}
+
+	return
+}
+
+// hasteHandler gives the target +1 move point for the rest of the battle; see hastedSH.
+func hasteHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
+	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, a.UnitAt(e.At)))
+	return
+}
+
+// disruptHandler leaves the target only its basic attack on its next turn; see disruptedSH.
+func disruptHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
+	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, a.UnitAt(e.At)))
+	return
+}
+
+// grapplingHookHandler pulls the target, any unit or corpse, towards the
+// caster, then hurts it if it is a living enemy.
+func grapplingHookHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
+	target := a.UnitAt(e.At)
+
+	dest := a.Board.PullDestination(target.PosVal(), e.By.PosVal(), e.Ab.Effect.Pull)
+	if dest != target.PosVal() {
+		state.With(a.relocateUnit(target, dest))
+		state.ToAll(ApplyState{MoveTo: new(dest), ToUnitID: target.ID})
+	}
+
+	if target.Alive() && target.IsEnemy(e.By) {
+		state.With(a.DealDamageToUnit(e.By, target, e.Ab.Effect.DealDamage))
+	}
+
+	return
+}
+
+// corpseExplosionHandler removes the target corpse and hurts every enemy
+// next to it. Corpses next to it lose 1 HP, as from any hit.
+func corpseExplosionHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
+	corpse := a.UnitAt(e.At)
+	center := corpse.PosVal()
+	state.With(a.removeCorpse(corpse))
+
+	// Collect first: the blast can turn a unit into a corpse mid-loop.
+	var hit []*Unit
+	for _, c := range a.Board.Cells.InRangeHavingUnit(center, e.Ab.AreaRadius) {
+		if c.Unit.IsDead || c.Unit.IsEnemy(e.By) {
+			hit = append(hit, c.Unit)
+		}
+	}
+
+	for _, u := range hit {
+		state.With(a.DealDamageToUnit(e.By, u, e.Ab.Effect.DealDamage))
+	}
+
+	return
+}
+
+// fireballHandler deals the caster's ATK at the target cell and half of it,
+// at least 1, to every unit and corpse around, the caster's own included.
+func fireballHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
+	atk := e.By.CurrentAtk
+	splash := max(1, atk/2)
+
+	// Collect first: the blast can turn a unit into a corpse mid-loop.
+	cells := a.Board.Cells.InRangeHavingUnit(e.At, e.Ab.AreaRadius)
+	hit := make([]*Unit, 0, len(cells))
+	for _, c := range cells {
+		hit = append(hit, c.Unit)
+	}
+
+	for _, u := range hit {
+		dmg := splash
+		if u.PosVal() == e.At {
+			dmg = atk
+		}
+		state.With(a.DealDamageToUnit(e.By, u, dmg))
+	}
 
 	return
 }

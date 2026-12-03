@@ -190,6 +190,9 @@ func (b *Bot) handleApplyState(data json.RawMessage) {
 		if st.SetMP != nil {
 			u.CurrentMP = *st.SetMP
 		}
+		if st.SetBaseMP != nil {
+			u.BaseMP = *st.SetBaseMP
+		}
 		if st.SetShield != nil {
 			u.CurrentShield = *st.SetShield
 		}

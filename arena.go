@@ -92,6 +92,9 @@ var (
 
 	// ErrCannotTargetCorpse is returned when an ability that can't affect corpses targets one.
 	ErrCannotTargetCorpse = errors.New("cannot target corpse")
+
+	// ErrMustTargetCorpse is returned when an ability that takes only corpses targets something else.
+	ErrMustTargetCorpse = errors.New("must target a corpse")
 )
 
 // Arena holds the full state, spatial matrix, turn queues, and metadata of a single active game match.
@@ -294,6 +297,7 @@ func (a *Arena) MoveUnit(unitID ds.ID, to HexCoord, playerID ds.ID) (sts ApplySt
 	}
 
 	u.CurrentMP -= dist
+	u.movedThisTurn = u.movedThisTurn || dist > 0
 	a.Stats.RecordMovement(playerID, dist)
 
 	sts.ToSelf(ApplyState{SetMP: new(u.CurrentMP), ToUnitID: unitID})
@@ -357,11 +361,13 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 		}
 	}
 
-	// Shield decays by 1 every turn
-	if u.CurrentShield > 0 {
+	// Shield decays by 1 every turn, unless a Bodyguard guarded the unit.
+	if u.CurrentShield > 0 && !u.keepsShield {
 		u.CurrentShield--
 		state.ToAll(ApplyState{SetShield: &u.CurrentShield, ToUnitID: u.ID})
 	}
+	u.keepsShield = false
+	u.movedThisTurn = false
 
 	a.advanceActiveUnit()
 
@@ -473,6 +479,7 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 		}
 	}()
 
+	val += executionerBonus(source, target, val)
 	triggerStatusOnDamageCalculated(a, target, &val)
 
 	var shieldRemoved int
@@ -501,39 +508,9 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 		return state
 	}
 
-	postShieldDamage := val
-	if target.CurrentHP < val {
-		val = target.CurrentHP
-	}
+	state.With(a.takeHP(source, target, val))
 
-	if source != nil {
-		a.Stats.RecordDamage(source.OwnerID, target.OwnerID, postShieldDamage, postShieldDamage-val)
-	}
-
-	target.CurrentHP -= val
-	state.ToAll(
-		ApplyState{ChangeHP: new(-val), ToUnitID: target.ID},
-		ApplyState{SetHP: new(target.CurrentHP), ToUnitID: target.ID},
-	)
-
-	if target.CurrentHP <= 0 {
-		target.IsDead = true
-		state.With(triggers.SomebodyJustExpectedlyDied(a, target))
-
-		if target.IsDead {
-			if source != nil {
-				a.Stats.RecordKill(a.CurrentRound, source.ID, target.ID, source.Name, target.Name, source.OwnerID, target.OwnerID)
-			}
-			a.RemoveUnitFromQueue(target.ID)
-			target.CurrentHP = CorpseHP
-			target.CurrentShield = 0
-			state.ToAll(ApplyState{IsDead: true, SetHP: new(target.CurrentHP), ToUnitID: target.ID})
-
-			state.With(a.RecalculatePhantomAP())
-		}
-	}
-
-	return
+	return state
 }
 
 // DamageCorpse reduces a corpse's HP and removes it from the board when HP reaches 0.
@@ -580,7 +557,6 @@ func (a *Arena) Corpses(from HexCoord, radius int) []*Unit {
 
 	return units
 }
-
 
 // RemoveUnitFromQueue extracts a dead or missing unit out of the initiative loop array and shifts indices if needed.
 func (a *Arena) RemoveUnitFromQueue(unitID ds.ID) {
@@ -774,6 +750,12 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 		return abilityErr(ab.ID, ErrTargetOutOfRange)
 	}
 
+	if ab.ID == ability.Haste {
+		if err := validateHasteTarget(a.UnitAt(*targetAt)); err != nil {
+			return err
+		}
+	}
+
 	return a.validateAbilityTargetMode(caster, ab, targetAt)
 }
 
@@ -821,6 +803,9 @@ func (a *Arena) validateAbilityTargetMode(caster *Unit, ab ability.Ability, targ
 		if target.ID == caster.ID && ab.TargetMode == ability.TargetAny {
 			return abilityErr(ab.ID, ErrCannotTargetSelf)
 		}
+
+	case ability.TargetCorpses: // a corpse returned above
+		return abilityErr(ab.ID, ErrMustTargetCorpse)
 	}
 
 	return nil
@@ -888,4 +873,43 @@ func (a *Arena) removeCorpse(corpse *Unit) (state ApplyStates) {
 
 func abilityErr(id ability.ID, err error) error {
 	return fmt.Errorf("ability %s: %w", string(id), err)
+}
+
+// takeHP takes val HP from a living target, past any shield, and kills it
+// at 0 HP. source, if known, gets the damage and the kill in the stats.
+// It fires no damage triggers: DealDamageToUnit does that for hits.
+func (a *Arena) takeHP(source, target *Unit, val int) (state ApplyStates) {
+	postShieldDamage := val
+	if target.CurrentHP < val {
+		val = target.CurrentHP
+	}
+
+	if source != nil {
+		a.Stats.RecordDamage(source.OwnerID, target.OwnerID, postShieldDamage, postShieldDamage-val)
+	}
+
+	target.CurrentHP -= val
+	state.ToAll(
+		ApplyState{ChangeHP: new(-val), ToUnitID: target.ID},
+		ApplyState{SetHP: new(target.CurrentHP), ToUnitID: target.ID},
+	)
+
+	if target.CurrentHP <= 0 {
+		target.IsDead = true
+		state.With(triggers.SomebodyJustExpectedlyDied(a, target))
+
+		if target.IsDead {
+			if source != nil {
+				a.Stats.RecordKill(a.CurrentRound, source.ID, target.ID, source.Name, target.Name, source.OwnerID, target.OwnerID)
+			}
+			a.RemoveUnitFromQueue(target.ID)
+			target.CurrentHP = CorpseHP
+			target.CurrentShield = 0
+			state.ToAll(ApplyState{IsDead: true, SetHP: new(target.CurrentHP), ToUnitID: target.ID})
+
+			state.With(a.RecalculatePhantomAP())
+		}
+	}
+
+	return
 }

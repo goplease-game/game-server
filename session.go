@@ -413,6 +413,18 @@ func (s *Session) advancePlayPhase() {
 
 	states := OnTurnStart(s.Arena, activeUnit)
 
+	// Poison can kill the unit before it acts. Its turn is over then, and the
+	// queue already points at the next unit (see Arena.RemoveUnitFromQueue):
+	// ending the turn here would end the next unit's turn.
+	if !activeUnit.Alive() {
+		s.broadcastStates(owner.ID, states)
+		if s.checkAndHandleGameOver() {
+			return
+		}
+		s.advanceGameLoop()
+		return
+	}
+
 	if states.HasSkipTurn() {
 		s.broadcastStates(owner.ID, states)
 		endStates, err := s.Arena.EndTurn(owner.ID)

@@ -29,6 +29,7 @@ var abilityScenarios = []abilityScenario{
 	{ability.Heal, scenarioHeal},
 	{ability.Equalize, scenarioEqualize},
 	{ability.Purify, scenarioPurify},
+	{ability.GrapplingHook, scenarioHookRescue},
 
 	// Control.
 	{ability.ShieldBash, scenarioShieldBash},
@@ -37,10 +38,14 @@ var abilityScenarios = []abilityScenario{
 	{ability.Provoke, scenarioProvoke},
 	{ability.BattleCry, scenarioBattleCry},
 	{ability.Purge, scenarioPurge},
+	{ability.Disrupt, scenarioDisrupt},
+	{ability.GrapplingHook, scenarioHookIntoMelee},
 	// {ability.Translocation, scenarioTranslocationRescueAlly},
 
 	// Damage.
 	{ability.IdolihuSpin, scenarioIdolihuSpin},
+	{ability.CorpseExplosion, scenarioCorpseExplosion},
+	{ability.Fireball, scenarioFireball},
 	{ability.PowerPush, scenarioPowerPush},
 	{ability.ShadowStep, scenarioShadowStep},
 	{ability.Eliminate, scenarioStrike(ability.Eliminate)},
@@ -48,9 +53,153 @@ var abilityScenarios = []abilityScenario{
 	{ability.HuntersMark, scenarioHuntersMark},
 	{ability.HamstringShot, scenarioStrike(ability.HamstringShot)},
 	{ability.PiercingShot, scenarioStrike(ability.PiercingShot)},
+	{ability.VenomBlade, scenarioVenomBlade},
 
 	// Positioning.
+	{ability.Haste, scenarioHaste},
 	{ability.FocusField, scenarioMoveToAlly},
+}
+
+// disruptWorthy are the abilities that make an enemy worth disrupting on
+// their own: they undo the bot's damage.
+var disruptWorthy = []ability.ID{ability.Heal, ability.Equalize, ability.Purify, ability.Fortify}
+
+// readyActives counts e's active abilities, other than its basic attack,
+// that are off cooldown, and tells whether one of them is disruptWorthy.
+func readyActives(e *game.Unit) (count int, worthy bool) {
+	for _, id := range e.Abilities {
+		ab := ability.ByID(id)
+		if ab.IsPassive || ab.IsBasicAttack() || !e.AbilityReady(id) {
+			continue
+		}
+		count++
+		worthy = worthy || slices.Contains(disruptWorthy, id)
+	}
+
+	return count, worthy
+}
+
+// scenarioDisrupt disrupts the enemy with the most ready abilities, when it
+// has a healing or shielding one ready or at least two ready abilities.
+// Enemies disrupted already are left alone.
+func scenarioDisrupt(b *Bot, u *game.Unit) *simAction {
+	if !u.AbilityReady(ability.Disrupt) {
+		return nil
+	}
+
+	var target *game.Unit
+	best := 0
+	for _, e := range b.rankedEnemies(u) {
+		if _, disrupted := e.Statuses[status.Disrupted]; disrupted {
+			continue
+		}
+		count, worthy := readyActives(e)
+		if count < 2 && !worthy {
+			continue
+		}
+		if worthy {
+			count += len(e.Abilities) // a healer or shielder comes first
+		}
+		if count <= best {
+			continue
+		}
+		if _, _, ok := findAbilityTarget(b, u, e, ability.Disrupt); ok {
+			target, best = e, count
+		}
+	}
+
+	if target == nil {
+		return nil
+	}
+
+	moveTo, targetPos, _ := findAbilityTarget(b, u, target, ability.Disrupt)
+
+	return b.simulateMoveAndUseAbility(u, moveTo, ability.Disrupt, targetPos)
+}
+
+// scenarioVenomBlade poisons the best target, a shielded one first: the
+// poison goes past the shield. It does not poison a target whose poison is
+// as strong already.
+func scenarioVenomBlade(b *Bot, u *game.Unit) *simAction {
+	if !u.AbilityReady(ability.VenomBlade) {
+		return nil
+	}
+
+	var target *game.Unit
+	for _, e := range b.targets(u) {
+		if p, ok := e.Statuses[status.Poisoned]; ok && p.Duration >= u.CurrentAtk {
+			continue
+		}
+		if _, _, ok := findAbilityTarget(b, u, e, ability.VenomBlade); !ok {
+			continue
+		}
+		if target == nil || (e.CurrentShield > 0 && target.CurrentShield == 0) {
+			target = e
+		}
+	}
+
+	if target == nil {
+		return nil
+	}
+
+	moveTo, targetPos, _ := findAbilityTarget(b, u, target, ability.VenomBlade)
+
+	return b.simulateMoveAndUseAbility(u, moveTo, ability.VenomBlade, targetPos)
+}
+
+// scenarioHaste walks towards the priority target, then hastes the unit or
+// an ally in range, melee units first. It runs only when the unit has nobody
+// to hit this turn: an attack is worth more.
+func scenarioHaste(b *Bot, u *game.Unit) *simAction {
+	if !u.AbilityReady(ability.Haste) {
+		return nil
+	}
+
+	if atk := basicAttack(u); atk != nil {
+		for _, e := range b.targets(u) {
+			if b.canReach(u, e, atk.Range) {
+				return nil
+			}
+		}
+	}
+
+	// Walk first (it moves u in the bot's state), then pick from where u ends.
+	from := u.PosVal()
+	act := b.scenarioMoveTowardsPriorityTarget(u)
+	if act == nil {
+		act = &simAction{}
+	}
+
+	hasteRange := ability.ByID(ability.Haste).Range
+	candidates := append(b.alliesInRange(u, hasteRange), u)
+
+	var target *game.Unit
+	for _, a := range candidates {
+		if _, hasted := a.Statuses[status.Hasted]; hasted {
+			continue
+		}
+		if target == nil || (isMelee(a) && !isMelee(target)) {
+			target = a
+		}
+	}
+
+	if target == nil {
+		if act.moveUnit != nil {
+			b.placeUnitAt(u, from) // nobody to haste: let the fallback decide
+		}
+		return nil
+	}
+
+	pos := target.PosVal()
+	act.useAbility = &useAbilityAction{abilityID: ability.Haste, target: &pos}
+
+	return act
+}
+
+// isMelee reports whether u's basic attack is a melee one.
+func isMelee(u *game.Unit) bool {
+	atk := basicAttack(u)
+	return atk != nil && atk.Range <= 1
 }
 
 func (b *Bot) scenarioMoveTowardsPriorityTarget(u *game.Unit) *simAction {

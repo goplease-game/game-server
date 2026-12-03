@@ -151,7 +151,7 @@ func ready(u *game.Unit, id ability.ID) bool {
 // strikesUnit reports whether the ability is aimed at a unit and deals damage
 // there, so the bot can count on it to kill.
 func strikesUnit(a ability.Ability) bool {
-	if a.IsPassive {
+	if a.IsPassive || a.TargetMode == ability.TargetCorpses {
 		return false
 	}
 
@@ -186,11 +186,15 @@ func (b *Bot) scenarioExecute(u *game.Unit) *simAction {
 			if !u.AbilityReady(id) || !strikesUnit(ab) {
 				continue
 			}
-			if b.estimateAbilityDamage(u, id) < effectiveHP(e) {
+			dmg := b.estimateAbilityDamage(u, id)
+			if dmg <= 0 {
 				continue
 			}
 			moveTo, targetPos, ok := findAbilityTarget(b, u, e, id)
 			if !ok {
+				continue
+			}
+			if dmg+bonusDamage(u, e, ab, moveTo) < effectiveHP(e) {
 				continue
 			}
 
@@ -199,6 +203,26 @@ func (b *Bot) scenarioExecute(u *game.Unit) *simAction {
 	}
 
 	return nil
+}
+
+// bonusDamage is the damage a hit of u on e with ab, struck from the cell
+// from, gets on top of the ability's own: Hunter's Mark on e, and u's
+// Executioner and Steady Aim.
+func bonusDamage(u, e *game.Unit, ab ability.Ability, from game.HexCoord) int {
+	bonus := 0
+	if mark, ok := e.Statuses[status.Marked]; ok {
+		bonus += mark.Value
+	}
+	if u.HasAbility(ability.Executioner) && e.CurrentHP*2 <= e.BaseHP {
+		bonus += ability.ByID(ability.Executioner).Effect.BonusDamage
+	}
+	// The bot moves and strikes in one go, so standing still means from is
+	// where the unit is.
+	if ab.IsBasicAttack() && u.HasAbility(ability.SteadyAim) && from == u.PosVal() {
+		bonus += ability.ByID(ability.SteadyAim).Effect.BonusDamage
+	}
+
+	return bonus
 }
 
 // scenarioAttackBestTarget hits the best enemy the basic attack can reach

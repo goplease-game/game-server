@@ -85,7 +85,7 @@ func TestCheckUnit(t *testing.T) {
 		{"no name", func(u *party.Unit) { u.Name = "" }, "name"},
 		{"long name", func(u *party.Unit) { u.Name = strings.Repeat("я", party.MaxNameLen+1) }, "name"},
 		{"long description", func(u *party.Unit) { u.Description = strings.Repeat("a", party.MaxDescriptionLen+1) }, "description"},
-		{"unknown portrait", func(u *party.Unit) { u.Portrait = "nobody" }, "portrait"},
+		{"bad portrait", func(u *party.Unit) { u.Portrait = "../Nobody" }, "portrait"},
 		{"bad slot", func(u *party.Unit) { u.Slot = 7 }, "slot"},
 		{"bad attack type", func(u *party.Unit) { u.AttackType = "thrown" }, "attack_type"},
 		{"bad attack style", func(u *party.Unit) { u.AttackStyle = "psychic" }, "attack_style"},
