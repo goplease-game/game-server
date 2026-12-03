@@ -92,6 +92,9 @@ func NewSessionFromSnapshot(arena *Arena) *Session {
 	if arena.Stats == nil {
 		arena.Stats = NewGameStats(time.Now())
 	}
+	if len(arena.Stats.Parties) == 0 {
+		arena.snapshotParties() // a prepared arena, not one from NewArena
+	}
 
 	return &Session{
 		Arena:     arena,
@@ -356,7 +359,7 @@ func (s *Session) handleSurrender(playerID ds.ID) {
 	s.Arena.Phase = GameOverPhase
 	s.cancelTimer(s.Arena.ID)
 
-	s.Arena.Stats.Finalize(time.Now(), s.Arena.CurrentRound)
+	s.Arena.FinalizeStats(time.Now())
 
 	s.send(playerID, api.OutMessage{Action: api.YouLoseAction, Data: s.Arena.Stats})
 	s.sendToOpponent(playerID, api.OutMessage{Action: api.OppSurrenderedAction, Data: s.Arena.Stats})
@@ -510,7 +513,7 @@ func (s *Session) checkAndHandleGameOver() bool {
 	loser := s.Arena.Players[loserIdx]
 	winner := s.Arena.Players[1-loserIdx]
 
-	s.Arena.Stats.Finalize(time.Now(), s.Arena.CurrentRound)
+	s.Arena.FinalizeStats(time.Now())
 
 	s.Log.LogSystem(`%s wins`, playerTag(winner))
 

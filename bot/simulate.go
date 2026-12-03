@@ -241,8 +241,9 @@ func (b *Bot) closestAlly(u *game.Unit) *game.Unit {
 	return best
 }
 
-// findAdjacentPosition returns the closest free cell adjacent to target
-// that u can reach within its movement range, or false if none exists.
+// adjacentPosition returns the free cell adjacent to target that u can
+// walk to most cheaply within its movement points, going round units,
+// corpses and holes, or false if none exists.
 func (b *Bot) adjacentPosition(u *game.Unit, target *game.Unit) (game.HexCoord, bool) {
 	neighbors := target.PosVal().Neighbors()
 
@@ -254,8 +255,8 @@ func (b *Bot) adjacentPosition(u *game.Unit, target *game.Unit) (game.HexCoord, 
 		if unit != nil {
 			continue
 		}
-		dist := u.PosVal().Distance(pos)
-		if dist > u.CurrentMP {
+		dist, ok := game.PathCost(u.PosVal(), pos, u.CurrentMP, *b.state.board)
+		if !ok {
 			continue
 		}
 		if bestDist < 0 || dist < bestDist {

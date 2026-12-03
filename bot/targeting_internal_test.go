@@ -218,3 +218,26 @@ func TestHasteWhenNobodyIsInReach(t *testing.T) {
 		t.Fatalf("hasted %v, want the melee ally at %v", *act.useAbility.target, melee.PosVal())
 	}
 }
+
+// The bot walks round units to get next to an ally: a cell it could reach
+// only through a unit is not offered.
+func TestAdjacentPositionGoesRoundUnits(t *testing.T) {
+	u := testUnit(botOwner, 0, 0, 10, 1, 2, ability.BasicMeleeAttack)
+	ally := testUnit(botOwner, 3, 0, 10, 1, 2, ability.BasicMeleeAttack)
+	// (2, 0) is the only cell next to the ally 2 steps away, and the
+	// straight walk there goes through (1, 0).
+	b := testBot(u, ally, enemy(1, 0, 10, 1))
+
+	if pos, ok := b.adjacentPosition(u, ally); ok {
+		t.Fatalf("offered %v, which takes more than 2 steps round the enemy", pos)
+	}
+
+	u.CurrentMP = 3
+	pos, ok := b.adjacentPosition(u, ally)
+	if !ok {
+		t.Fatal("no cell next to the ally with 3 MP")
+	}
+	if cost, ok := game.PathCost(u.PosVal(), pos, u.CurrentMP, *b.state.board); !ok || cost > 3 {
+		t.Errorf("offered %v, a walk of %d (reachable %v)", pos, cost, ok)
+	}
+}

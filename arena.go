@@ -1,14 +1,18 @@
 package game
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math/rand/v2"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/goplease-game/game-server/ability"
 	"github.com/goplease-game/game-server/ability/status"
 	"github.com/goplease-game/game-server/ds"
-	"math/rand/v2"
-	"sync"
-	"time"
+	"github.com/goplease-game/game-server/party"
 )
 
 var (
@@ -122,11 +126,16 @@ type Arena struct {
 	Friendly bool
 
 	Stats *Stats
+
+	// fielded holds each player's units as they entered the match, keyed by
+	// player ID, to tell at the end which of them survived.
+	fielded map[ds.ID][]*Unit
 }
 
 // NewArena initializes and returns a pointer to a new Arena instance linking two competitive players.
+// It snapshots both parties into Stats.Parties.
 func NewArena(p1, p2 *Player) *Arena {
-	return &Arena{
+	a := &Arena{
 		ID:                     ds.NewID(),
 		Players:                [2]*Player{p1, p2},
 		UnitsQueue:             []*Unit{},
@@ -135,6 +144,26 @@ func NewArena(p1, p2 *Player) *Arena {
 		Board:                  NewBoard(),
 		UnitsPerPlacementPhase: UnitsPerPlacementPhase,
 		Stats:                  NewGameStats(time.Now()),
+	}
+
+	a.snapshotParties()
+
+	return a
+}
+
+// FinalizeStats closes the match statistics at now: scores, the round count
+// and which fielded units survived.
+func (a *Arena) FinalizeStats(now time.Time) {
+	a.Stats.Finalize(now, a.CurrentRound)
+
+	for id, units := range a.fielded {
+		snap := a.Stats.Parties[id]
+		if snap == nil {
+			continue
+		}
+		for i, u := range units {
+			snap.Units[i].Survived = !u.IsDead
+		}
 	}
 }
 
@@ -291,8 +320,10 @@ func (a *Arena) MoveUnit(unitID ds.ID, to HexCoord, playerID ds.ID) (sts ApplySt
 		return ApplyStates{}, ErrCellOccupied
 	}
 
-	dist := u.Pos.Distance(to)
-	if dist > u.CurrentMP {
+	// The walk goes round units, corpses and holes, so it can be longer
+	// than the straight distance, and it costs its length.
+	dist, ok := PathCost(u.PosVal(), to, u.CurrentMP, *a.Board)
+	if !ok {
 		return ApplyStates{}, ErrNotEnoughMovementPoints
 	}
 
@@ -912,4 +943,30 @@ func (a *Arena) takeHP(source, target *Unit, val int) (state ApplyStates) {
 	}
 
 	return
+}
+
+// snapshotParties records each player's units, in hand or on the board, in
+// slot order as Stats.Parties. NewArena does it for a new match; an arena
+// built from a prepared state, like a scenario, gets it when its session
+// starts.
+func (a *Arena) snapshotParties() {
+	if a.Stats.Parties == nil {
+		a.Stats.Parties = make(map[ds.ID]*party.MatchSnapshot, len(a.Players))
+	}
+	a.fielded = make(map[ds.ID][]*Unit, len(a.Players))
+
+	for _, p := range a.Players {
+		units := slices.Clone(p.Units)
+		if a.Board != nil {
+			for _, c := range a.Board.Cells {
+				if c != nil && c.Unit != nil && c.Unit.OwnerID == p.ID {
+					units = append(units, c.Unit)
+				}
+			}
+		}
+		slices.SortStableFunc(units, func(x, y *Unit) int { return cmp.Compare(x.TemplateID, y.TemplateID) })
+
+		a.fielded[p.ID] = units
+		a.Stats.Parties[p.ID] = NewMatchSnapshot(units)
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/goplease-game/game-server/ds"
+	"github.com/goplease-game/game-server/party"
 )
 
 // Score weight constants. Tuned so that Kills dominate the score (a kill is a
@@ -31,6 +32,10 @@ type Stats struct {
 
 	FirstBlood *FirstBloodStats       `json:"first_blood"`
 	Players    map[ds.ID]*PlayerStats `json:"players"`
+
+	// Parties are both sides' parties as they entered the match, keyed by
+	// player ID.
+	Parties map[ds.ID]*party.MatchSnapshot `json:"parties"`
 }
 
 // FirstBloodStats records the first unit death of the game.
@@ -68,6 +73,7 @@ func NewGameStats(startedAt time.Time) *Stats {
 	return &Stats{
 		StartedAt: startedAt,
 		Players:   make(map[ds.ID]*PlayerStats),
+		Parties:   make(map[ds.ID]*party.MatchSnapshot),
 	}
 }
 

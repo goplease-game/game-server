@@ -298,6 +298,28 @@ func lineAreaCells(cells BoardCells, from HexCoord, radius int) []*BoardCell {
 
 // ReachableCells computes all walkable tile coordinates a unit can access using standard pathfinding routines.
 func ReachableCells(from HexCoord, movePoints int, board Board) []HexCoord {
+	_, order := walkCosts(from, movePoints, board)
+	return order
+}
+
+// PathCost returns how many movement points the shortest walk between the
+// two cells takes, going round units, corpses and holes in the board. ok is
+// false when the destination cannot be reached within movePoints.
+func PathCost(from, to HexCoord, movePoints int, board Board) (cost int, ok bool) {
+	if from == to {
+		return 0, true
+	}
+
+	costs, _ := walkCosts(from, movePoints, board)
+	cost, ok = costs[to]
+
+	return cost, ok
+}
+
+// walkCosts finds every cell a unit at from can walk to within movePoints,
+// with the cost of the shortest walk there. order lists those cells, from
+// not included, in the order they were found.
+func walkCosts(from HexCoord, movePoints int, board Board) (costs map[HexCoord]int, order []HexCoord) {
 	type node struct {
 		pos  HexCoord
 		cost int
@@ -352,7 +374,9 @@ func ReachableCells(from HexCoord, movePoints int, board Board) []HexCoord {
 		}
 	}
 
-	return result
+	delete(visited, from)
+
+	return visited, result
 }
 
 // PullDestination returns the cell a unit standing at from ends on when it

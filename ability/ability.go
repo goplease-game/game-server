@@ -98,6 +98,9 @@ type Ability struct {
 	// both friendly and enemy, regardless of TargetMode.
 	TargetsCorpses bool `json:"targets_corpses"`
 
+	// Tags say what the ability does, see Tag. Filled in by ByID.
+	Tags []Tag `json:"tags,omitempty"`
+
 	Effect Effect `json:"effect"`
 }
 
@@ -122,6 +125,7 @@ func ByID(id ID) Ability {
 	s, ok := abilities[id]
 	if ok {
 		s.ID = id
+		s.Tags = tags[id]
 	}
 
 	return s

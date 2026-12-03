@@ -50,3 +50,21 @@ func TestKindAndRequirement(t *testing.T) {
 		}
 	}
 }
+
+// Every ability has at least one tag, each tag once, so the catalog
+// filters never lose it.
+func TestEveryAbilityIsTagged(t *testing.T) {
+	for _, a := range ability.All() {
+		if len(a.Tags) == 0 {
+			t.Errorf("%s has no tags", a.ID)
+		}
+
+		seen := map[ability.Tag]bool{}
+		for _, tag := range a.Tags {
+			if seen[tag] {
+				t.Errorf("%s has tag %s twice", a.ID, tag)
+			}
+			seen[tag] = true
+		}
+	}
+}
