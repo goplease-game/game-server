@@ -25,6 +25,7 @@ func init() {
 		},
 		onTurnStart: []onTurnStartHandler{
 			useFocusFieldAbility,
+			useBodyguardAbility,
 			recalculateFrenzyAbility,
 			handleOnTurnStartStatuses,
 			handleImpatience,
@@ -98,6 +99,7 @@ func (r *TriggerRegistry) DamageDealt(a *Arena, from, to *Unit) (st ApplyStates)
 // TurnStarted resets round-specific variables and triggers all registered start-of-turn event handlers.
 func (r *TriggerRegistry) TurnStarted(a *Arena, u *Unit) (state ApplyStates) {
 	u.PhantomAPUsedThisTurn = 0
+	u.movedThisTurn = false
 	u.CurrentMP = u.BaseMP
 
 	state.ToSelf(ApplyState{SetMP: new(u.CurrentMP), ToUnitID: u.ID})

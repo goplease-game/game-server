@@ -6,6 +6,7 @@ import (
 	game "github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ability"
 	"github.com/goplease-game/game-server/ds"
+	"github.com/goplease-game/game-server/party"
 )
 
 const (
@@ -19,8 +20,8 @@ const (
 
 func setupGame(t *testing.T) (*game.Arena, *game.Player, *game.Player) {
 	t.Helper()
-	p1 := game.NewPlayer(ds.NewID(), "Player 1", 0, game.StartingUnits(ds.NewID()))
-	p2 := game.NewPlayer(ds.NewID(), "Player 2", 1, game.StartingUnits(ds.NewID()))
+	p1 := game.NewPlayer(ds.NewID(), "Player 1", 0, game.StartingUnits(ds.NewID(), party.Default()))
+	p2 := game.NewPlayer(ds.NewID(), "Player 2", 1, game.StartingUnits(ds.NewID(), party.Default()))
 	ar := game.NewArena(p1, p2)
 	ar.ActivePlayer = 0
 

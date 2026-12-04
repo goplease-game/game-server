@@ -13,6 +13,7 @@ import (
 	game "github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/bot"
 	"github.com/goplease-game/game-server/ds"
+	"github.com/goplease-game/game-server/party"
 )
 
 // matchmakingTimeout is how long a player can wait in the queue before a bot is paired with them.
@@ -51,6 +52,8 @@ type queueEntry struct {
 type Profile struct {
 	UserID   ds.ID
 	Username string
+	// Party is the party the user plays; nil means the default party.
+	Party *party.Party
 }
 
 // ProfileFunc returns the signed-in user for a player, or false for guests.
@@ -291,13 +294,21 @@ func (mm *Matchmaker) createArena(p1, p2 *game.Player) *game.Arena {
 	return arena
 }
 
-// newPlayer creates a player with the given ID, name, and starting deck.
+// newPlayer creates a player with the given ID and name. A signed-in user
+// plays their own party; guests and bots play the default one.
 func (mm *Matchmaker) newPlayer(playerID ds.ID, name string, index int, isBot bool) *game.Player {
-	deck := game.StartingUnits(playerID)
-	p := game.NewPlayer(playerID, name, index, deck)
+	prof, signedIn := mm.profileOf(playerID)
+	signedIn = signedIn && !isBot
+
+	pt := party.Default()
+	if signedIn && prof.Party != nil {
+		pt = *prof.Party
+	}
+
+	p := game.NewPlayer(playerID, name, index, game.StartingUnits(playerID, pt))
 	p.IsBot = isBot
 
-	if prof, ok := mm.profileOf(playerID); ok && !isBot {
+	if signedIn {
 		p.UserID = prof.UserID
 		p.Name = prof.Username
 	}

@@ -38,6 +38,17 @@ const (
 	Equalize       ID = "equalize"
 	Purify         ID = "purify"
 	BottomlessVial ID = "bottomless_vial"
+
+	VenomBlade  ID = "venom_blade"
+	Haste       ID = "haste"
+	Disrupt     ID = "disrupt"
+	Executioner ID = "executioner"
+	Bodyguard   ID = "bodyguard"
+	SteadyAim   ID = "steady_aim"
+
+	GrapplingHook   ID = "grappling_hook"
+	CorpseExplosion ID = "corpse_explosion"
+	Fireball        ID = "fireball"
 )
 
 // TODO abilities for next iteration
@@ -69,6 +80,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Strike",
+		AttackReq:      AttackMelee,
 		Description:    "Delivers direct blow to a nearby enemy.",
 		Cooldown:       0,
 		Range:          1,
@@ -81,6 +93,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Shoot",
+		AttackReq:      AttackRanged,
 		Description:    "Fires projectile at a distant target.",
 		Cooldown:       0,
 		Range:          3,
@@ -93,6 +106,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Arcane Bolt",
+		AttackReq:      AttackRanged,
 		Description:    "Hurls bolt of arcane energy.",
 		Cooldown:       0,
 		Range:          3,
@@ -130,6 +144,7 @@ var abilities = map[ID]Ability{
 		Type:        Skill,
 		IsPassive:   false,
 		Name:        "Shield Bash",
+		AttackReq:   AttackMelee,
 		Description: "Stuns an enemy, preventing their next action.",
 		Cooldown:    2,
 		Range:       1,
@@ -162,6 +177,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Idolihu Spin",
+		AttackReq:      AttackMelee,
 		Description:    "Strikes all adjacent enemies in a single sweeping motion.",
 		Cooldown:       2,
 		TargetMode:     TargetEnemies,
@@ -175,6 +191,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Power Push",
+		AttackReq:      AttackMelee,
 		Description:    "Deals 2 damage and pushes the target back 1 tile. If the target cannot be pushed, deals 3 damage instead and stuns.",
 		Cooldown:       2,
 		Range:          1,
@@ -197,6 +214,7 @@ var abilities = map[ID]Ability{
 		Type:      Skill,
 		IsPassive: false,
 		Name:      "Piercing Shot",
+		AttackReq: AttackRanged,
 		// TODO rework ATK: 100%/50%/50% -> 4/2/1 | 3/1/1
 		Description:    "Fires a piercing shot that deals 3 damage to each enemy in a straight line.",
 		Cooldown:       2,
@@ -223,6 +241,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Hamstring Shot",
+		AttackReq:      AttackRanged,
 		Description:    "Deals 2 damage and prevents the target from moving for 1 turn.",
 		Cooldown:       2,
 		Range:          3,
@@ -236,6 +255,7 @@ var abilities = map[ID]Ability{
 		Type:        Skill,
 		IsPassive:   true,
 		Name:        "Cover Fire",
+		AttackReq:   AttackRanged,
 		Description: "Once per round, counter-attacks the first enemy that strikes an ally within your range, dealing 3 flat damage.",
 		Cooldown:    1,
 		Range:       3,
@@ -258,6 +278,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Gang Up",
+		AttackReq:      AttackMelee,
 		Description:    "Executes a melee attack. Deals +3 bonus damage if an ally is on the opposite side of the target",
 		Cooldown:       2,
 		Range:          1,
@@ -271,6 +292,7 @@ var abilities = map[ID]Ability{
 		Type:           Skill,
 		IsPassive:      false,
 		Name:           "Eliminate",
+		AttackReq:      AttackMelee,
 		Description:    "Deals 3 damage. If this attack kills the target, gain 1 AP.",
 		Cooldown:       2,
 		Range:          1,
@@ -284,6 +306,7 @@ var abilities = map[ID]Ability{
 		Type:        Skill,
 		IsPassive:   true,
 		Name:        "Opportunity",
+		AttackReq:   AttackMelee,
 		Description: "Once per turn, attacks an adjacent enemy when an ally hits them within melee range.",
 		Cooldown:    1,
 		Range:       1,
@@ -326,7 +349,7 @@ var abilities = map[ID]Ability{
 		Type:        Spell,
 		IsPassive:   true,
 		Name:        "Focus Field",
-		Description: "All friendly units starting their turn next to Mist have their cooldowns reduced by 1  (excluding passive abilities).",
+		Description: "All friendly units starting their turn next to this unit have their cooldowns reduced by 1 (excluding passive abilities).",
 		Range:       1,
 	},
 
@@ -372,5 +395,108 @@ var abilities = map[ID]Ability{
 		Cooldown:    1,
 		AreaRadius:  3,
 		Effect:      Effect{AddHP: 2, HealHP: 1},
+	},
+
+	// --- WILDCARDS: no hero of the default party has them ---
+	VenomBlade: {
+		Type:        Skill,
+		IsPassive:   false,
+		Name:        "Venom Blade",
+		AttackReq:   AttackMelee,
+		Description: "Poisons an enemy for your ATK. At the start of each of its turns the poison deals its strength as damage, ignoring Shield, then weakens by 1. Reapplying keeps the stronger poison.",
+		Cooldown:    2,
+		Range:       1,
+		TargetMode:  TargetEnemies,
+		Activation:  SelectEnemy,
+		Effect:      Effect{ApplyStatus: status.Poisoned},
+	},
+	Haste: {
+		Type:        Spell,
+		IsPassive:   false,
+		Name:        "Haste",
+		Description: "Target ally or yourself gains +1 Move Point for the rest of the battle, starting right away. Does not stack.",
+		Cooldown:    2,
+		Range:       2,
+		TargetMode:  TargetAlliesAndSelf,
+		Activation:  SelectAllyOrSelf,
+		Effect:      Effect{ApplyStatus: status.Hasted},
+	},
+	Disrupt: {
+		Type:        Spell,
+		IsPassive:   false,
+		Name:        "Disrupt",
+		Description: "Breaks the target enemy's focus: on its next turn it can only move and use its basic attack.",
+		Cooldown:    3,
+		Range:       3,
+		TargetMode:  TargetEnemies,
+		Activation:  SelectEnemy,
+		Effect:      Effect{ApplyStatus: status.Disrupted},
+	},
+	Executioner: {
+		Type:        Skill,
+		IsPassive:   true,
+		Name:        "Executioner",
+		Description: "Every hit on an enemy at half HP or lower deals +1 damage.",
+		Effect:      Effect{BonusDamage: 1},
+	},
+	Bodyguard: {
+		Type:        Skill,
+		IsPassive:   true,
+		Name:        "Bodyguard",
+		Description: "Allies that start their turn next to this unit don't lose Shield at the end of that turn.",
+		Range:       1,
+	},
+	SteadyAim: {
+		Type:        Skill,
+		IsPassive:   true,
+		Name:        "Steady Aim",
+		AttackReq:   AttackRanged,
+		Description: "If this unit has not moved this turn, its basic attack deals +1 damage.",
+		Effect:      Effect{BonusDamage: 1},
+	},
+	GrapplingHook: {
+		Type:           Skill,
+		IsPassive:      false,
+		Name:           "Grappling Hook",
+		AttackReq:      AttackRanged,
+		Description:    "Pulls any unit, friend, foe or corpse, up to 2 cells towards you. An enemy also takes 1 damage.",
+		Cooldown:       2,
+		Range:          3,
+		TargetMode:     TargetAny,
+		Activation:     SelectAnyUnit,
+		TargetsCorpses: true,
+		DamageHint:     "1",
+		Effect:         Effect{DealDamage: 1, Pull: 2},
+	},
+	CorpseExplosion: {
+		Type:           Spell,
+		IsPassive:      false,
+		Name:           "Corpse Explosion",
+		Description:    "Blows up a corpse: it is gone, and every enemy next to it takes 3 damage.",
+		Cooldown:       2,
+		Range:          3,
+		TargetMode:     TargetCorpses,
+		Activation:     SelectAnyUnit,
+		TargetsCorpses: true,
+		// The blast radius around the corpse. No Area: the range is Range.
+		AreaRadius: 1,
+		DamageHint: "3",
+		Effect:     Effect{DealDamage: 3},
+	},
+	Fireball: {
+		Type:      Spell,
+		IsPassive: false,
+		Name:      "Fireball",
+		AttackReq: AttackRanged,
+		Description: "Hurls a fireball at a cell: ATK damage there and half ATK (at least 1) to everyone around it. " +
+			"Friends, foes, corpses and the caster alike.",
+		Cooldown: 3,
+		Range:    3,
+		// Any cell, empty or not: no TargetMode.
+		Activation:     SelectAny,
+		TargetsCorpses: true,
+		// The blast radius around the cell. No Area: the range is Range.
+		AreaRadius: 1,
+		DamageHint: HintCurrentATK,
 	},
 }

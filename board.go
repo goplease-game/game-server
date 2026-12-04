@@ -3,6 +3,7 @@ package game
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -297,6 +298,28 @@ func lineAreaCells(cells BoardCells, from HexCoord, radius int) []*BoardCell {
 
 // ReachableCells computes all walkable tile coordinates a unit can access using standard pathfinding routines.
 func ReachableCells(from HexCoord, movePoints int, board Board) []HexCoord {
+	_, order := walkCosts(from, movePoints, board)
+	return order
+}
+
+// PathCost returns how many movement points the shortest walk between the
+// two cells takes, going round units, corpses and holes in the board. ok is
+// false when the destination cannot be reached within movePoints.
+func PathCost(from, to HexCoord, movePoints int, board Board) (cost int, ok bool) {
+	if from == to {
+		return 0, true
+	}
+
+	costs, _ := walkCosts(from, movePoints, board)
+	cost, ok = costs[to]
+
+	return cost, ok
+}
+
+// walkCosts finds every cell a unit at from can walk to within movePoints,
+// with the cost of the shortest walk there. order lists those cells, from
+// not included, in the order they were found.
+func walkCosts(from HexCoord, movePoints int, board Board) (costs map[HexCoord]int, order []HexCoord) {
 	type node struct {
 		pos  HexCoord
 		cost int
@@ -351,5 +374,59 @@ func ReachableCells(from HexCoord, movePoints int, board Board) []HexCoord {
 		}
 	}
 
-	return result
+	delete(visited, from)
+
+	return visited, result
+}
+
+// PullDestination returns the cell a unit standing at from ends on when it
+// is pulled up to steps cells towards to. Each step goes to a free cell
+// next to it that is one closer to to, the one nearest the straight line
+// first. The pull stops next to to, or when no such cell is free.
+func (b *Board) PullDestination(from, to HexCoord, steps int) HexCoord {
+	cur := from
+	for range steps {
+		dist := cur.Distance(to)
+		if dist <= 1 {
+			break
+		}
+
+		next, ok := b.pullStep(cur, to, dist)
+		if !ok {
+			break
+		}
+		cur = next
+	}
+
+	return cur
+}
+
+// pullStep picks the free neighbour of cur one cell closer to the cell to
+// (dist away now) that lies nearest the straight line between them.
+func (b *Board) pullStep(cur, to HexCoord, dist int) (HexCoord, bool) {
+	// The point one step along the straight line, in cube coordinates.
+	t := 1 / float64(dist)
+	px := float64(cur.Q) + float64(to.Q-cur.Q)*t
+	pz := float64(cur.R) + float64(to.R-cur.R)*t
+	py := -px - pz
+
+	var best HexCoord
+	bestDev := math.Inf(1)
+	for _, n := range cur.Neighbors() {
+		if n.Distance(to) != dist-1 {
+			continue
+		}
+		cell, ok := b.Cells[n]
+		if !ok || cell == nil || cell.Unit != nil {
+			continue
+		}
+
+		dx, dz := float64(n.Q)-px, float64(n.R)-pz
+		dy := float64(-n.Q-n.R) - py
+		if dev := dx*dx + dy*dy + dz*dz; dev < bestDev {
+			best, bestDev = n, dev
+		}
+	}
+
+	return best, !math.IsInf(bestDev, 1)
 }

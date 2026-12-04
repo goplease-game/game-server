@@ -3,8 +3,6 @@ package bot
 import (
 	"github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ability"
-	"github.com/goplease-game/game-server/ability/status"
-	"github.com/goplease-game/game-server/ds"
 )
 
 type simAction struct {
@@ -18,65 +16,34 @@ type useAbilityAction struct {
 }
 
 // simulateUnitTurn evaluates and returns the best action for the active unit.
-// It prioritizes a global lethal check before evaluating class-specific scenarios.
+// A kill comes first, then the scenarios of the abilities the unit has, then
+// a basic attack on the best enemy it can hit, and at last a step towards
+// its priority target.
+// The scenarios look at abilities and stats, never at who the units are:
+// the opponent can bring any party.
 func (b *Bot) simulateUnitTurn(u *game.Unit) *simAction {
 	if u.CurrentAP < 1 {
 		return nil
 	}
 
-	if lethalAct := b.scenarioTryExecuteTarget(u); lethalAct != nil {
-		return lethalAct
+	if act := b.scenarioExecute(u); act != nil {
+		return act
 	}
 
-	scenarios, ok := simScenariosByUnit[u.TemplateID]
-	if !ok {
-		return nil
-	}
-
-	for _, sc := range scenarios {
-		if act := sc(b, u); act != nil {
+	for _, sc := range abilityScenarios {
+		if !u.HasAbility(sc.ability) {
+			continue
+		}
+		if act := sc.play(b, u); act != nil {
 			return act
 		}
 	}
 
-	// Default fallbacks if no specific scenario triggers:
-	if act := b.scenarioAttackPriorityTarget(u); act != nil {
+	if act := b.scenarioAttackBestTarget(u); act != nil {
 		return act
 	}
 
 	return b.scenarioMoveTowardsPriorityTarget(u)
-}
-
-// scenarioTryExecuteTarget scans all ready abilities of unit `u` against its priority target.
-// If it finds a position from which an ability deals lethal damage, it immediately triggers that action.
-func (b *Bot) scenarioTryExecuteTarget(u *game.Unit) *simAction {
-	target := b.priorityTarget(u)
-	if target == nil || !target.Alive() {
-		return nil
-	}
-
-	for _, abID := range u.Abilities {
-		if !u.AbilityReady(abID) {
-			continue
-		}
-
-		ab := ability.ByID(abID)
-		if ab.ID == "" || ab.IsPassive {
-			continue
-		}
-
-		// Calculate if the expected damage is enough to eliminate the target.
-		expectedDamage := b.estimateAbilityDamage(u, abID)
-		if target.CurrentHP <= expectedDamage {
-			// Check if we can find a valid pathfinding position to execute this ability.
-			bestPos, found := b.findAttackPosition(u, target, ab.Range)
-			if found {
-				return b.simulateMoveAndUseAbility(u, bestPos, abID, target.PosVal())
-			}
-		}
-	}
-
-	return nil
 }
 
 // findBestPositionForAOE finds the cell reachable by u (within MovePoints)
@@ -121,52 +88,6 @@ func countAlliesInRadius(b *Bot, u *game.Unit, center game.HexCoord, radius int)
 	}
 
 	return count
-}
-
-// priorityTarget returns the current priority target for the given unit.
-// It prioritizes specific provokers extracted from Meta, then targets with Hunter's Mark,
-// and falls back to the closest enemy with the lowest health pool.
-func (b *Bot) priorityTarget(u *game.Unit) *game.Unit {
-	enemies := b.enemies(u)
-	if len(enemies) == 0 {
-		return nil
-	}
-
-	// 1. Strict Priority: If the unit is Provoked, it must target its specific provoker.
-	if provokedStatus, isProvoked := u.Statuses[status.Provoked]; isProvoked {
-		if provokedStatus.Meta != nil {
-			if provokerID, ok := provokedStatus.Meta["provoker"].(ds.ID); ok {
-				provoker := b.unitByID(provokerID)
-				// Verify the provoker exists and is alive before committing.
-				if provoker != nil && provoker.Alive() {
-					return provoker
-				}
-			}
-		}
-	}
-
-	// 2. High Priority: Focus down enemies affected by Hunter's Mark.
-	for _, e := range enemies {
-		if _, hasMark := e.Statuses[status.Marked]; hasMark {
-			return e
-		}
-	}
-
-	// 3. Fallback Priority: Target the closest enemy, breaking ties with lowest current HP.
-	var best *game.Unit
-	for _, e := range enemies {
-		if best == nil {
-			best = e
-			continue
-		}
-		distBest := u.PosVal().Distance(best.PosVal())
-		distE := u.PosVal().Distance(e.PosVal())
-		if distE < distBest || (distE == distBest && e.CurrentHP < best.CurrentHP) {
-			best = e
-		}
-	}
-
-	return best
 }
 
 // canReach reports whether the unit can reach the target considering
@@ -320,8 +241,9 @@ func (b *Bot) closestAlly(u *game.Unit) *game.Unit {
 	return best
 }
 
-// findAdjacentPosition returns the closest free cell adjacent to target
-// that u can reach within its movement range, or false if none exists.
+// adjacentPosition returns the free cell adjacent to target that u can
+// walk to most cheaply within its movement points, going round units,
+// corpses and holes, or false if none exists.
 func (b *Bot) adjacentPosition(u *game.Unit, target *game.Unit) (game.HexCoord, bool) {
 	neighbors := target.PosVal().Neighbors()
 
@@ -333,8 +255,8 @@ func (b *Bot) adjacentPosition(u *game.Unit, target *game.Unit) (game.HexCoord, 
 		if unit != nil {
 			continue
 		}
-		dist := u.PosVal().Distance(pos)
-		if dist > u.CurrentMP {
+		dist, ok := game.PathCost(u.PosVal(), pos, u.CurrentMP, *b.state.board)
+		if !ok {
 			continue
 		}
 		if bestDist < 0 || dist < bestDist {

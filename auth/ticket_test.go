@@ -11,12 +11,14 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/goplease-game/game-server/auth"
 	"github.com/goplease-game/game-server/ds"
+	"github.com/goplease-game/game-server/party"
 )
 
 type ticketClaims struct {
 	jwt.RegisteredClaims
 
-	Username string `json:"username"`
+	Username string       `json:"username"`
+	Party    *party.Party `json:"party,omitempty"`
 }
 
 func newKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
@@ -67,6 +69,28 @@ func TestVerifyValidTicket(t *testing.T) {
 	}
 	if id.UserID != userID || id.Username != "alice" {
 		t.Errorf("identity = %+v", id)
+	}
+	if id.Party != nil {
+		t.Errorf("party = %+v, want nil for a ticket without one", id.Party)
+	}
+}
+
+func TestVerifyCarriesParty(t *testing.T) {
+	pub, priv := newKey(t)
+	v := auth.NewVerifier(pub)
+
+	p := party.Default()
+	p.Units[0].Name = "Basil"
+
+	c := validClaims(ds.NewID())
+	c.Party = &p
+
+	id, err := v.Verify(sign(t, priv, c))
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if id.Party == nil || id.Party.Units[0].Name != "Basil" || len(id.Party.Units) != party.Size {
+		t.Errorf("party = %+v", id.Party)
 	}
 }
 
@@ -149,6 +173,20 @@ func TestVerifyRejectsBadTickets(t *testing.T) {
 				t.Fatal(err)
 			}
 			return s
+		}},
+		{"party that breaks the rules", func() string {
+			c := validClaims(ds.NewID())
+			p := party.Default()
+			p.Units[0].HP += 5
+			c.Party = &p
+			return sign(t, priv, c)
+		}},
+		{"party with a missing unit", func() string {
+			c := validClaims(ds.NewID())
+			p := party.Default()
+			p.Units = p.Units[:5]
+			c.Party = &p
+			return sign(t, priv, c)
 		}},
 		{"garbage", func() string { return "not.a.jwt" }},
 	}

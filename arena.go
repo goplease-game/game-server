@@ -1,14 +1,18 @@
 package game
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math/rand/v2"
+	"slices"
+	"sync"
+	"time"
+
 	"github.com/goplease-game/game-server/ability"
 	"github.com/goplease-game/game-server/ability/status"
 	"github.com/goplease-game/game-server/ds"
-	"math/rand/v2"
-	"sync"
-	"time"
+	"github.com/goplease-game/game-server/party"
 )
 
 var (
@@ -92,6 +96,9 @@ var (
 
 	// ErrCannotTargetCorpse is returned when an ability that can't affect corpses targets one.
 	ErrCannotTargetCorpse = errors.New("cannot target corpse")
+
+	// ErrMustTargetCorpse is returned when an ability that takes only corpses targets something else.
+	ErrMustTargetCorpse = errors.New("must target a corpse")
 )
 
 // Arena holds the full state, spatial matrix, turn queues, and metadata of a single active game match.
@@ -119,11 +126,16 @@ type Arena struct {
 	Friendly bool
 
 	Stats *Stats
+
+	// fielded holds each player's units as they entered the match, keyed by
+	// player ID, to tell at the end which of them survived.
+	fielded map[ds.ID][]*Unit
 }
 
 // NewArena initializes and returns a pointer to a new Arena instance linking two competitive players.
+// It snapshots both parties into Stats.Parties.
 func NewArena(p1, p2 *Player) *Arena {
-	return &Arena{
+	a := &Arena{
 		ID:                     ds.NewID(),
 		Players:                [2]*Player{p1, p2},
 		UnitsQueue:             []*Unit{},
@@ -132,6 +144,26 @@ func NewArena(p1, p2 *Player) *Arena {
 		Board:                  NewBoard(),
 		UnitsPerPlacementPhase: UnitsPerPlacementPhase,
 		Stats:                  NewGameStats(time.Now()),
+	}
+
+	a.snapshotParties()
+
+	return a
+}
+
+// FinalizeStats closes the match statistics at now: scores, the round count
+// and which fielded units survived.
+func (a *Arena) FinalizeStats(now time.Time) {
+	a.Stats.Finalize(now, a.CurrentRound)
+
+	for id, units := range a.fielded {
+		snap := a.Stats.Parties[id]
+		if snap == nil {
+			continue
+		}
+		for i, u := range units {
+			snap.Units[i].Survived = !u.IsDead
+		}
 	}
 }
 
@@ -288,12 +320,15 @@ func (a *Arena) MoveUnit(unitID ds.ID, to HexCoord, playerID ds.ID) (sts ApplySt
 		return ApplyStates{}, ErrCellOccupied
 	}
 
-	dist := u.Pos.Distance(to)
-	if dist > u.CurrentMP {
+	// The walk goes round units, corpses and holes, so it can be longer
+	// than the straight distance, and it costs its length.
+	dist, ok := PathCost(u.PosVal(), to, u.CurrentMP, *a.Board)
+	if !ok {
 		return ApplyStates{}, ErrNotEnoughMovementPoints
 	}
 
 	u.CurrentMP -= dist
+	u.movedThisTurn = u.movedThisTurn || dist > 0
 	a.Stats.RecordMovement(playerID, dist)
 
 	sts.ToSelf(ApplyState{SetMP: new(u.CurrentMP), ToUnitID: unitID})
@@ -357,11 +392,13 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 		}
 	}
 
-	// Shield decays by 1 every turn
-	if u.CurrentShield > 0 {
+	// Shield decays by 1 every turn, unless a Bodyguard guarded the unit.
+	if u.CurrentShield > 0 && !u.keepsShield {
 		u.CurrentShield--
 		state.ToAll(ApplyState{SetShield: &u.CurrentShield, ToUnitID: u.ID})
 	}
+	u.keepsShield = false
+	u.movedThisTurn = false
 
 	a.advanceActiveUnit()
 
@@ -473,6 +510,7 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 		}
 	}()
 
+	val += executionerBonus(source, target, val)
 	triggerStatusOnDamageCalculated(a, target, &val)
 
 	var shieldRemoved int
@@ -501,39 +539,9 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 		return state
 	}
 
-	postShieldDamage := val
-	if target.CurrentHP < val {
-		val = target.CurrentHP
-	}
+	state.With(a.takeHP(source, target, val))
 
-	if source != nil {
-		a.Stats.RecordDamage(source.OwnerID, target.OwnerID, postShieldDamage, postShieldDamage-val)
-	}
-
-	target.CurrentHP -= val
-	state.ToAll(
-		ApplyState{ChangeHP: new(-val), ToUnitID: target.ID},
-		ApplyState{SetHP: new(target.CurrentHP), ToUnitID: target.ID},
-	)
-
-	if target.CurrentHP <= 0 {
-		target.IsDead = true
-		state.With(triggers.SomebodyJustExpectedlyDied(a, target))
-
-		if target.IsDead {
-			if source != nil {
-				a.Stats.RecordKill(a.CurrentRound, source.ID, target.ID, source.Name, target.Name, source.OwnerID, target.OwnerID)
-			}
-			a.RemoveUnitFromQueue(target.ID)
-			target.CurrentHP = CorpseHP
-			target.CurrentShield = 0
-			state.ToAll(ApplyState{IsDead: true, SetHP: new(target.CurrentHP), ToUnitID: target.ID})
-
-			state.With(a.RecalculatePhantomAP())
-		}
-	}
-
-	return
+	return state
 }
 
 // DamageCorpse reduces a corpse's HP and removes it from the board when HP reaches 0.
@@ -580,7 +588,6 @@ func (a *Arena) Corpses(from HexCoord, radius int) []*Unit {
 
 	return units
 }
-
 
 // RemoveUnitFromQueue extracts a dead or missing unit out of the initiative loop array and shifts indices if needed.
 func (a *Arena) RemoveUnitFromQueue(unitID ds.ID) {
@@ -774,6 +781,12 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 		return abilityErr(ab.ID, ErrTargetOutOfRange)
 	}
 
+	if ab.ID == ability.Haste {
+		if err := validateHasteTarget(a.UnitAt(*targetAt)); err != nil {
+			return err
+		}
+	}
+
 	return a.validateAbilityTargetMode(caster, ab, targetAt)
 }
 
@@ -821,6 +834,9 @@ func (a *Arena) validateAbilityTargetMode(caster *Unit, ab ability.Ability, targ
 		if target.ID == caster.ID && ab.TargetMode == ability.TargetAny {
 			return abilityErr(ab.ID, ErrCannotTargetSelf)
 		}
+
+	case ability.TargetCorpses: // a corpse returned above
+		return abilityErr(ab.ID, ErrMustTargetCorpse)
 	}
 
 	return nil
@@ -888,4 +904,69 @@ func (a *Arena) removeCorpse(corpse *Unit) (state ApplyStates) {
 
 func abilityErr(id ability.ID, err error) error {
 	return fmt.Errorf("ability %s: %w", string(id), err)
+}
+
+// takeHP takes val HP from a living target, past any shield, and kills it
+// at 0 HP. source, if known, gets the damage and the kill in the stats.
+// It fires no damage triggers: DealDamageToUnit does that for hits.
+func (a *Arena) takeHP(source, target *Unit, val int) (state ApplyStates) {
+	postShieldDamage := val
+	if target.CurrentHP < val {
+		val = target.CurrentHP
+	}
+
+	if source != nil {
+		a.Stats.RecordDamage(source.OwnerID, target.OwnerID, postShieldDamage, postShieldDamage-val)
+	}
+
+	target.CurrentHP -= val
+	state.ToAll(
+		ApplyState{ChangeHP: new(-val), ToUnitID: target.ID},
+		ApplyState{SetHP: new(target.CurrentHP), ToUnitID: target.ID},
+	)
+
+	if target.CurrentHP <= 0 {
+		target.IsDead = true
+		state.With(triggers.SomebodyJustExpectedlyDied(a, target))
+
+		if target.IsDead {
+			if source != nil {
+				a.Stats.RecordKill(a.CurrentRound, source.ID, target.ID, source.Name, target.Name, source.OwnerID, target.OwnerID)
+			}
+			a.RemoveUnitFromQueue(target.ID)
+			target.CurrentHP = CorpseHP
+			target.CurrentShield = 0
+			state.ToAll(ApplyState{IsDead: true, SetHP: new(target.CurrentHP), ToUnitID: target.ID})
+
+			state.With(a.RecalculatePhantomAP())
+		}
+	}
+
+	return
+}
+
+// snapshotParties records each player's units, in hand or on the board, in
+// slot order as Stats.Parties. NewArena does it for a new match; an arena
+// built from a prepared state, like a scenario, gets it when its session
+// starts.
+func (a *Arena) snapshotParties() {
+	if a.Stats.Parties == nil {
+		a.Stats.Parties = make(map[ds.ID]*party.MatchSnapshot, len(a.Players))
+	}
+	a.fielded = make(map[ds.ID][]*Unit, len(a.Players))
+
+	for _, p := range a.Players {
+		units := slices.Clone(p.Units)
+		if a.Board != nil {
+			for _, c := range a.Board.Cells {
+				if c != nil && c.Unit != nil && c.Unit.OwnerID == p.ID {
+					units = append(units, c.Unit)
+				}
+			}
+		}
+		slices.SortStableFunc(units, func(x, y *Unit) int { return cmp.Compare(x.TemplateID, y.TemplateID) })
+
+		a.fielded[p.ID] = units
+		a.Stats.Parties[p.ID] = NewMatchSnapshot(units)
+	}
 }

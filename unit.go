@@ -8,7 +8,7 @@ import (
 	"github.com/goplease-game/game-server/ability"
 	"github.com/goplease-game/game-server/ability/status"
 	"github.com/goplease-game/game-server/ds"
-	"github.com/goplease-game/game-server/unit"
+	"github.com/goplease-game/game-server/party"
 )
 
 var (
@@ -25,11 +25,15 @@ var (
 // Unit represents a single combat unit's authoritative server-side state,
 // including its stats, abilities, cooldowns, and statuses.
 type Unit struct {
-	ID          ds.ID  `json:"id"`
+	ID ds.ID `json:"id"`
+	// TemplateID is the unit's slot in its party, 1–6. It tells a player's
+	// units apart in hand and says nothing about the hero.
 	TemplateID  int    `json:"template_id"`
 	OwnerID     ds.ID  `json:"owner_id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// Portrait is a portrait key, see party.ValidPortrait.
+	Portrait string `json:"portrait"`
 
 	BaseAtk       int `json:"base_atk"`
 	CurrentAtk    int `json:"current_atk"`
@@ -51,29 +55,40 @@ type Unit struct {
 	IsDead     bool `json:"is_dead"`
 
 	PhantomAPUsedThisTurn int `json:"phantom_ap_used_this_turn"`
+
+	// movedThisTurn is set when the unit moves itself during its turn:
+	// walking, or an ability of its own that moves it. Steady Aim reads it.
+	movedThisTurn bool
+	// keepsShield is set at the start of the unit's turn when an ally with
+	// Bodyguard stands next to it: its shield does not decay at the end of
+	// that turn.
+	keepsShield bool
 }
 
-// NewUnitFromTemplate creates a new Unit for playerID from the given
-// template, with current stats initialized to their base values and no
-// position assigned.
-func NewUnitFromTemplate(t unit.Template, playerID ds.ID) *Unit {
+// actionPoints is what every unit gets per turn.
+const actionPoints = 1
+
+// NewUnit creates a new Unit for playerID from a unit of their party, with
+// current stats initialized to their base values and no position assigned.
+func NewUnit(u party.Unit, playerID ds.ID) *Unit {
 	return &Unit{
 		ID:                    ds.NewID(),
-		TemplateID:            t.ID,
+		TemplateID:            u.Slot,
 		OwnerID:               playerID,
-		Name:                  t.Name,
-		Description:           t.Description,
-		BaseAtk:               t.Attack,
-		CurrentAtk:            t.Attack,
-		BaseHP:                t.HP,
-		CurrentHP:             t.HP,
-		CurrentShield:         t.Shield,
-		BaseAP:                t.ActionPoints,
-		CurrentAP:             t.ActionPoints,
-		BaseMP:                t.MovePoints,
-		CurrentMP:             t.MovePoints,
+		Name:                  u.Name,
+		Description:           u.Description,
+		Portrait:              u.Portrait,
+		BaseAtk:               u.ATK,
+		CurrentAtk:            u.ATK,
+		BaseHP:                u.HP,
+		CurrentHP:             u.HP,
+		CurrentShield:         0,
+		BaseAP:                actionPoints,
+		CurrentAP:             actionPoints,
+		BaseMP:                u.MP,
+		CurrentMP:             u.MP,
 		Pos:                   nil,
-		Abilities:             t.Abilities,
+		Abilities:             u.AbilityIDs(),
 		Cooldowns:             make(map[ability.ID]int),
 		Statuses:              nil,
 		IsOpponent:            false,
@@ -178,12 +193,12 @@ func (u *Unit) AbilityReady(id ability.ID) bool {
 	return u.Cooldowns[id] <= 0
 }
 
-// StartingUnits creates a unit for each default template, all owned by playerID.
-func StartingUnits(playerID ds.ID) []*Unit {
-	units := make([]*Unit, len(unit.DefaultTemplates))
+// StartingUnits creates a unit for each unit of party p, all owned by playerID.
+func StartingUnits(playerID ds.ID, p party.Party) []*Unit {
+	units := make([]*Unit, len(p.Units))
 
-	for i, t := range unit.DefaultTemplates {
-		units[i] = NewUnitFromTemplate(t, playerID)
+	for i, u := range p.Units {
+		units[i] = NewUnit(u, playerID)
 	}
 
 	return units

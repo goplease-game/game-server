@@ -3,7 +3,8 @@
 // A ticket is a JWT signed with Ed25519 (alg EdDSA). The content server signs
 // it with its private key when an authenticated user asks to play; the game
 // server verifies it here with the matching public key, without calling the
-// content server. See content-server/app/gameticket for the issuing side.
+// content server. The ticket also carries the party the user plays. See
+// content-server/app/gameticket for the issuing side.
 package auth
 
 import (
@@ -17,6 +18,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/goplease-game/game-server/ds"
+	"github.com/goplease-game/game-server/party"
 )
 
 const (
@@ -44,12 +46,16 @@ var (
 type Identity struct {
 	UserID   ds.ID
 	Username string
+	// Party is the party the user plays. Nil when the ticket carries none:
+	// the user then plays the default party.
+	Party *party.Party
 }
 
 type claims struct {
 	jwt.RegisteredClaims
 
-	Username string `json:"username"`
+	Username string       `json:"username"`
+	Party    *party.Party `json:"party,omitempty"`
 }
 
 // Verifier checks game tickets. Each ticket is accepted only once while it
@@ -116,12 +122,19 @@ func (v *Verifier) Verify(ticket string) (Identity, error) {
 		return Identity{}, fmt.Errorf("%w: missing jti", ErrInvalidTicket)
 	}
 
+	// The content server only puts valid parties into tickets; check again
+	// so that a ticket from an older or broken issuer cannot bring an
+	// impossible party into a match.
+	if c.Party != nil && !c.Party.Valid() {
+		return Identity{}, fmt.Errorf("%w: party breaks the rules", ErrInvalidTicket)
+	}
+
 	err = v.markUsed(c.ID, c.ExpiresAt.Add(clockSkew))
 	if err != nil {
 		return Identity{}, err
 	}
 
-	return Identity{UserID: userID, Username: username}, nil
+	return Identity{UserID: userID, Username: username, Party: c.Party}, nil
 }
 
 // markUsed records jti until it expires. Expired entries are dropped on the

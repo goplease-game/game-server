@@ -23,6 +23,9 @@ const (
 	TemporalAnchor Type = "temporal_anchor"
 	Frenzied       Type = "frenzied"
 	Impatience     Type = "impatience"
+	Poisoned       Type = "poisoned"
+	Hasted         Type = "hasted"
+	Disrupted      Type = "disrupted"
 )
 
 // Status alignment categories.
@@ -184,4 +187,33 @@ var impatienceStatus = &Status{
 	Type:         Impatience,
 	Alignment:    Positive,
 	Duration:     Permanent,
+}
+
+// poisonedStatus is the static definition for the Poisoned status. Its
+// duration is the poison's strength: the damage of the next tick.
+var poisonedStatus = &Status{
+	Name:        "Poisoned",
+	Description: "At the start of its turn, takes damage equal to the poison's strength, ignoring Shield. The poison then weakens by 1.",
+	Duration:    1,
+	Type:        Poisoned,
+	Alignment:   Negative,
+}
+
+// hastedStatus is the static definition for the Hasted status.
+var hastedStatus = &Status{
+	Name:         "Hasted",
+	Description:  "+1 Move Point.",
+	InitialValue: 1,
+	Duration:     Permanent,
+	Type:         Hasted,
+	Alignment:    Positive,
+}
+
+// disruptedStatus is the static definition for the Disrupted status.
+var disruptedStatus = &Status{
+	Name:        "Disrupted",
+	Description: "Can only move and use its basic attack on its next turn.",
+	Duration:    1,
+	Type:        Disrupted,
+	Alignment:   Negative,
 }

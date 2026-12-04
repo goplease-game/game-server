@@ -52,6 +52,9 @@ var statusHandlers = map[status.Type]*statusHandler{
 	status.DebuffWard:     debuffWardSH,
 	status.TemporalAnchor: temporalAnchorSH,
 	status.Frenzied:       frenziedSH,
+	status.Poisoned:       poisonedSH,
+	status.Hasted:         hastedSH,
+	status.Disrupted:      disruptedSH,
 }
 
 // provokedSH records which unit provoked this one and forces direct-damage
@@ -255,7 +258,7 @@ var temporalAnchorSH = &statusHandler{
 			)
 		}
 
-		prevHP := sv.Meta["hp"].(int) //nolint:forcetypeassert
+		prevHP := sv.Meta["hp"].(int)         //nolint:forcetypeassert
 		prevShield := sv.Meta["shield"].(int) //nolint:forcetypeassert
 		hpDiff := prevHP - u.CurrentHP
 		shDiff := prevShield - u.CurrentShield

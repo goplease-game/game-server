@@ -50,17 +50,43 @@ const (
 	TargetEnemiesAndSelf TargetMode = "enemies_and_self"
 	TargetAny            TargetMode = "any"
 	TargetAnyAndSelf     TargetMode = "any_and_self"
+	// TargetCorpses takes only a corpse, friendly or enemy, as the target.
+	TargetCorpses TargetMode = "corpses"
+)
+
+// AttackReq is the attack type a unit must have to take the ability.
+type AttackReq string
+
+// Supported attack requirements.
+const (
+	AttackAny    AttackReq = "any"
+	AttackMelee  AttackReq = "melee"
+	AttackRanged AttackReq = "ranged"
+)
+
+// Kind tells which unit slot an ability fits: the basic attack slot,
+// an active slot or the passive slot.
+type Kind string
+
+// Supported ability kinds.
+const (
+	KindBasic   Kind = "basic"
+	KindActive  Kind = "active"
+	KindPassive Kind = "passive"
 )
 
 // Ability defines the complete configuration, combat rules, and metadata of a game ability.
 type Ability struct {
-	ID          ID     `json:"id"`
-	Type        Type   `json:"type"`
-	IsPassive   bool   `json:"is_passive"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Cooldown    int    `json:"cooldown"`
-	DamageHint  string `json:"damage_hint"`
+	ID        ID   `json:"id"`
+	Type      Type `json:"type"`
+	IsPassive bool `json:"is_passive"`
+	// AttackReq limits the ability to melee or ranged units.
+	// Empty means any unit can take it, see Requirement.
+	AttackReq   AttackReq `json:"attack_req,omitempty"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Cooldown    int       `json:"cooldown"`
+	DamageHint  string    `json:"damage_hint"`
 
 	Range      int            `json:"range"`
 	TargetMode TargetMode     `json:"target_mode"`
@@ -72,20 +98,25 @@ type Ability struct {
 	// both friendly and enemy, regardless of TargetMode.
 	TargetsCorpses bool `json:"targets_corpses"`
 
+	// Tags say what the ability does, see Tag. Filled in by ByID.
+	Tags []Tag `json:"tags,omitempty"`
+
 	Effect Effect `json:"effect"`
 }
 
 // Effect describes the mechanical changes applied to targets upon ability execution.
 type Effect struct {
-	HealHP        int         `json:"heal_hp"`
-	AddHP         int         `json:"add_hp"`
-	AddShield     int         `json:"add_shield"`
-	AddAP         int         `json:"add_ap"`
-	AddAtk        int         `json:"add_atk"`
-	DealDamage    int         `json:"deal_damage"`
-	DealAltDamage int         `json:"deal_alt_damage"`
-	BonusDamage   int         `json:"bonus_damage"`
-	ApplyStatus   status.Type `json:"apply_status"`
+	HealHP        int `json:"heal_hp"`
+	AddHP         int `json:"add_hp"`
+	AddShield     int `json:"add_shield"`
+	AddAP         int `json:"add_ap"`
+	AddAtk        int `json:"add_atk"`
+	DealDamage    int `json:"deal_damage"`
+	DealAltDamage int `json:"deal_alt_damage"`
+	BonusDamage   int `json:"bonus_damage"`
+	// Pull is how many cells the target is pulled towards the caster.
+	Pull        int         `json:"pull"`
+	ApplyStatus status.Type `json:"apply_status"`
 }
 
 // ByID retrieves an Ability by its identifier from the global register.
@@ -94,9 +125,62 @@ func ByID(id ID) Ability {
 	s, ok := abilities[id]
 	if ok {
 		s.ID = id
+		s.Tags = tags[id]
 	}
 
 	return s
+}
+
+// Exists reports whether id is a registered ability.
+func Exists(id ID) bool {
+	_, ok := abilities[id]
+	return ok
+}
+
+// All returns every registered ability in catalog order: basic attacks
+// first, then the rest grouped as they were designed.
+func All() []Ability {
+	all := make([]Ability, len(catalogOrder))
+	for i, id := range catalogOrder {
+		all[i] = ByID(id)
+	}
+
+	return all
+}
+
+// catalogOrder lists every registered ability once, in the order the
+// catalog shows them.
+var catalogOrder = []ID{
+	BasicMeleeAttack, BasicRangeAttack, BasicMagicAttack,
+	Fortify, Provoke, ShieldBash, UndyingWill,
+	BattleCry, IdolihuSpin, PowerPush, Frenzy,
+	PiercingShot, HuntersMark, HamstringShot, CoverFire,
+	ShadowStep, GangUp, Eliminate, Opportunity,
+	Translocation, TimeWarp, Purge, FocusField,
+	Heal, Equalize, Purify, BottomlessVial,
+	VenomBlade, Haste, Disrupt, Executioner, Bodyguard, SteadyAim,
+	GrapplingHook, CorpseExplosion, Fireball,
+}
+
+// Kind returns which unit slot the ability fits.
+func (a Ability) Kind() Kind {
+	switch {
+	case a.IsBasicAttack():
+		return KindBasic
+	case a.IsPassive:
+		return KindPassive
+	default:
+		return KindActive
+	}
+}
+
+// Requirement returns the attack type a unit needs to take the ability.
+func (a Ability) Requirement() AttackReq {
+	if a.AttackReq == "" {
+		return AttackAny
+	}
+
+	return a.AttackReq
 }
 
 // IsBasicAttack returns true if the ability corresponds to one of the default weapon attack actions.

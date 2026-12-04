@@ -6,6 +6,7 @@ import (
 
 	game "github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ds"
+	"github.com/goplease-game/game-server/party"
 )
 
 // PlayerType describes who took a seat in a match.
@@ -42,6 +43,8 @@ type PlayerResult struct {
 	Score      int        `json:"score"`
 	// ClientVersion is not known to the game server yet.
 	ClientVersion string `json:"client_version"`
+	// Party is the party the player fielded, nil if the arena has none.
+	Party *party.MatchSnapshot `json:"party,omitempty"`
 }
 
 // NewMatchReport builds a report from a finished arena.
@@ -71,6 +74,7 @@ func NewMatchReport(a *game.Arena, res game.Result) MatchReport {
 			Name:       p.Name,
 			Won:        i == res.WinnerIndex,
 			Score:      score,
+			Party:      a.Stats.Parties[p.ID],
 		})
 	}
 

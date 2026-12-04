@@ -12,6 +12,9 @@ var statuses = map[Type]*Status{
 	TemporalAnchor: temporalAnchorStatus,
 	Frenzied:       frenziedStatus,
 	Impatience:     impatienceStatus,
+	Poisoned:       poisonedStatus,
+	Hasted:         hastedStatus,
+	Disrupted:      disruptedStatus,
 }
 
 // Order defines the display order of statuses on unit cards.
@@ -21,8 +24,11 @@ var Order = []Type{
 	Hamstrung,
 	Marked,
 	Stunned,
+	Disrupted,
+	Poisoned,
 
 	// positive
+	Hasted,
 	Rallied,
 	Sharpened,
 	DebuffWard,
