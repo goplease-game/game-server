@@ -772,6 +772,14 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 		return nil
 	}
 
+	cell := a.Board.Cells[*targetAt]
+	if cell == nil {
+		return abilityErr(ab.ID, ErrCellNotFound)
+	}
+	if ab.Activation == ability.SelectFreeCell && cell.Unit != nil {
+		return abilityErr(ab.ID, ErrCellOccupied)
+	}
+
 	rangeN := ab.Range
 	if ab.Area != "" {
 		rangeN = ab.AreaRadius
