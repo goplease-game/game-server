@@ -152,8 +152,10 @@ func findAbilityTarget(b *Bot, u *game.Unit, target *game.Unit, abilityID abilit
 func (b *Bot) findFreeCellAdjacentTo(u *game.Unit, target *game.Unit, stepRange int) (game.HexCoord, bool) {
 	neighbors := target.PosVal().Neighbors()
 	for _, pos := range neighbors {
-		unit := b.unitAt(pos)
-		if unit != nil {
+		// A target on the board's edge has neighbours off the board, and
+		// holes have no cell either.
+		c := b.cellAt(pos)
+		if c == nil || c.Unit != nil {
 			continue
 		}
 		if u.PosVal().Distance(pos) <= stepRange {

@@ -65,3 +65,39 @@ func TestBonusAttackFromHunterMark(t *testing.T) {
 		},
 	})
 }
+
+// A Shadow Step aimed off the board or at an occupied cell must be refused,
+// not crash the server. The bot once picked a cell next to a target on the
+// board's edge that lay off the board.
+func TestShadowStepRejectsBadCell(t *testing.T) {
+	ar, p1, p2 := setupGame(t)
+
+	silver := placeUnit(t, ar, p1.ID, SilverID, 2, 2) // on the edge
+	enemy := placeUnit(t, ar, p2.ID, JulyID, 1, 2)
+	ar.ActiveUnitID = silver.ID
+	ar.ActivePlayer = 0
+
+	offBoard := game.HexCoord{Q: 3, R: 2}
+	if ar.Board.CellExists(offBoard) {
+		t.Fatalf("test setup: %v should be off the board", offBoard)
+	}
+
+	for name, at := range map[string]game.HexCoord{
+		"off the board": offBoard,
+		"occupied":      enemy.PosVal(),
+	} {
+		_, err := ar.UseAbility(game.UseAbilityPayload{AbilityID: ability.ShadowStep, Target: &at}, p1.ID)
+		if err == nil {
+			t.Errorf("%s: Shadow Step to %v succeeded, want an error", name, at)
+		}
+		if silver.PosVal() != (game.HexCoord{Q: 2, R: 2}) {
+			t.Fatalf("%s: Silver moved to %v", name, silver.PosVal())
+		}
+	}
+
+	// A free cell on the board still works.
+	useAbilityAt(t, ar, p1.ID, ability.ShadowStep, game.HexCoord{Q: 1, R: 1})
+	if silver.PosVal() != (game.HexCoord{Q: 1, R: 1}) {
+		t.Errorf("Silver at %v after Shadow Step, want 1:1", silver.PosVal())
+	}
+}
