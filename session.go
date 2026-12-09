@@ -31,6 +31,37 @@ type Session struct {
 	timers     map[ds.ID]*time.Timer
 	OnGameOver func(Result)
 
+	// IdleAfter is how long the player the game waits for may do nothing
+	// before the game log says they are idling.
+	IdleAfter time.Duration
+
+	// waitingOn is the player whose move the game waits for, nil when none.
+	waitingOn ds.ID
+	// idleTimer fires when waitingOn has done nothing for IdleAfter.
+	idleTimer *time.Timer
+	// idle marks the players the game log last reported as idling.
+	idle map[ds.ID]bool
+
+	// closed is set by Close: the event channels are closed and nothing
+	// may be sent or scheduled any more.
+	closed bool
+
+	// started is set once both players are ready and the game loop runs.
+	started bool
+
+	// ReconnectGrace is how long a player who dropped the connection has to
+	// rejoin before the match ends in the opponent's favour. Zero or less
+	// ends the match at once.
+	ReconnectGrace time.Duration
+	// away holds the players who dropped the connection, with the timer
+	// that ends the match if they do not rejoin in time.
+	away map[ds.ID]*time.Timer
+	// rejoinTokens are the players' secret keys to rejoin, by player index.
+	rejoinTokens [2]string
+	// catchingUp holds the players who rejoined and whose client is not
+	// ready yet: they get the game log once it is, all of it in order.
+	catchingUp map[ds.ID]bool
+
 	mu sync.Mutex
 }
 
@@ -42,6 +73,8 @@ const (
 	EndReasonNormal EndReason = "normal"
 	// EndReasonSurrender means a player surrendered.
 	EndReasonSurrender EndReason = "surrender"
+	// EndReasonDisconnect means a player dropped the connection.
+	EndReasonDisconnect EndReason = "disconnect"
 )
 
 // Result is passed to Session.OnGameOver when a match ends.
@@ -103,6 +136,14 @@ func NewSessionFromSnapshot(arena *Arena) *Session {
 		Log:       NewGameLog(),
 		unitCache: uCache,
 		timers:    make(map[ds.ID]*time.Timer),
+
+		IdleAfter: DefaultIdleAfter,
+		idle:      make(map[ds.ID]bool),
+
+		ReconnectGrace: DefaultReconnectGrace,
+		away:           make(map[ds.ID]*time.Timer),
+		catchingUp:     make(map[ds.ID]bool),
+		rejoinTokens:   [2]string{newRejoinToken(), newRejoinToken()},
 	}
 }
 
@@ -112,12 +153,12 @@ func NewSessionFromSnapshot(arena *Arena) *Session {
 func (s *Session) Start() {
 	s.send(s.Arena.Players[0].ID, api.OutMessage{
 		Action: api.NewGameAction,
-		Data:   newGamePayload(s.Arena, 0),
+		Data:   s.newGamePayload(0),
 	})
 
 	s.send(s.Arena.Players[1].ID, api.OutMessage{
 		Action: api.NewGameAction,
-		Data:   newGamePayload(s.Arena, 1),
+		Data:   s.newGamePayload(1),
 	})
 
 	if s.Arena.DisableBot {
@@ -130,7 +171,17 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.closed {
+		return
+	}
+
+	// Any action shows the player is there, not only activity:
+	// bots never send activity, they just act.
+	s.noteActivity(playerID)
+
 	switch action {
+	case api.ActivityAction:
+		// noted above
 	case api.ReadyToPlay:
 		s.handleReadyToPlay(playerID)
 	case api.UnitPlacedAction:
@@ -150,16 +201,49 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 	s.flushGameLog()
 }
 
+// Close ends the session for good: it stops the turn and idle timers and
+// closes both event channels, so readers ranging over them finish. Actions
+// and timers that arrive later do nothing. Safe to call more than once.
+func (s *Session) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return
+	}
+	s.closed = true
+
+	for arenaID := range s.timers {
+		s.cancelTimer(arenaID)
+	}
+	s.stopIdleWatch()
+	s.stopAwayTimers()
+
+	close(s.P1Events)
+	close(s.P2Events)
+}
+
 // handleReadyToPlay marks the player ready and starts the game loop
-// once both players have confirmed.
+// once both players have confirmed. A player who rejoined a running match
+// is told where it stands instead.
 func (s *Session) handleReadyToPlay(playerID ds.ID) {
+	if s.started {
+		s.sendLogHistory(playerID)
+		s.resendTurn(playerID)
+		return
+	}
+
 	s.send(playerID, api.OutMessage{Action: api.WaitingForOpponent})
 
 	if !s.Arena.MarkPlayerReady(playerID) {
 		return
 	}
+	s.started = true
 	log.Printf("[session] both ready, advancing game loop")
 
+	for _, p := range s.Arena.Players {
+		s.Log.LogSystem(`%s connected`, playerTag(p))
+	}
 	s.Log.LogSystem("Game started.")
 	s.Log.LogSystem(roundTag(s.Arena.CurrentRound))
 
@@ -447,6 +531,7 @@ func (s *Session) advancePlayPhase() {
 	s.broadcastStates(owner.ID, states)
 	s.sendToOpponent(owner.ID, api.OutMessage{Action: api.WaitingForOpponent})
 	s.scheduleTimer(s.Arena, activeUnit.ID)
+	s.waitFor(owner.ID)
 }
 
 // runPlacementPhase directs each player to place units in turn.
@@ -465,6 +550,7 @@ func (s *Session) runPlacementPhase() {
 
 	s.send(actor.ID, api.OutMessage{Action: api.PlaceUnitAction})
 	s.send(other.ID, api.OutMessage{Action: api.WaitingForOpponent})
+	s.waitFor(actor.ID)
 }
 
 // startNewRound resets per-round state and begins the next round.
@@ -530,6 +616,10 @@ func (s *Session) checkAndHandleGameOver() bool {
 
 // send enqueues an outbound event directed at a specific player.
 func (s *Session) send(playerID ds.ID, msg api.OutMessage) {
+	if s.closed {
+		return
+	}
+
 	log.Printf("[session] send to %s: %s\n", playerID, msg.Action)
 	if playerID == s.Arena.Players[0].ID {
 		s.P1Events <- msg
@@ -591,7 +681,7 @@ func (s *Session) scheduleTimer(ar *Arena, unitID ds.ID) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
-		if ar.ActiveUnitID != unitID {
+		if s.closed || ar.ActiveUnitID != unitID {
 			return
 		}
 		owner := ar.Players[ar.ActivePlayer]
@@ -621,10 +711,10 @@ func (s *Session) flushGameLog() {
 		select {
 		case msg := <-s.Log.Out:
 			out := api.OutMessage{Action: api.GameLogAction, Data: msg}
-			if msg.Recipient != ds.NilID {
-				s.send(msg.Recipient, out)
-			} else {
-				s.broadcast(out)
+			for _, p := range s.Arena.Players {
+				if seesLogMessage(msg, p.ID) && !s.catchingUp[p.ID] {
+					s.send(p.ID, out)
+				}
 			}
 		default:
 			return
@@ -698,8 +788,10 @@ func (s *Session) logState(st ApplyState) {
 	}
 }
 
-// newGamePayload builds the initial game state payload for the given player slot.
-func newGamePayload(arena *Arena, myIndex int) NewGamePayload {
+// newGamePayload builds the game state payload for the given player slot:
+// the start of the match, or where it stands when the player rejoins.
+func (s *Session) newGamePayload(myIndex int) NewGamePayload {
+	arena := s.Arena
 	cells := make(BoardCells, len(arena.Board.Cells))
 	for coord, cell := range arena.Board.Cells {
 		if cell == nil {
@@ -717,6 +809,11 @@ func newGamePayload(arena *Arena, myIndex int) NewGamePayload {
 		turnTime = 0
 	}
 
+	var activeUnitID ds.ID
+	if arena.Phase == PlayPhase {
+		activeUnitID = arena.ActiveUnitID
+	}
+
 	return NewGamePayload{
 		TurnTimeSeconds:            turnTime,
 		MaxPhantomAPPerUnitPerTurn: MaxPhantomAPPerUnitPerTurn,
@@ -727,5 +824,7 @@ func newGamePayload(arena *Arena, myIndex int) NewGamePayload {
 		Player:                     arena.Players[myIndex],
 		Opponent:                   arena.Players[1-myIndex].Name,
 		Round:                      arena.CurrentRound,
+		ActiveUnitID:               activeUnitID,
+		RejoinToken:                s.rejoinTokens[myIndex],
 	}
 }

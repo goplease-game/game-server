@@ -56,6 +56,12 @@ linters:
         linters:
           - unparam
         text: "is always nil"
+      # revive checks the package name once per package, on whichever file
+      # it reads first, so a //nolint in one file does not reliably cover it.
+      - path: "api/"
+        linters:
+          - revive
+        text: "avoid meaningless package names"
 
 run:
   timeout: 5m
