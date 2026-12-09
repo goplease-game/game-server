@@ -21,6 +21,8 @@ type GameServer struct {
 	reporter      *report.Reporter
 	sessions      sync.Map // ds.ID → *game.Session
 	playerSession sync.Map // ds.ID → *game.Session
+	// seats maps a rejoin token to the player it lets back into a match.
+	seats sync.Map // string → seat
 }
 
 // NewGameServer instantiates and returns a fully initialized GameServer.
@@ -80,15 +82,18 @@ func (gs *GameServer) onConnect(c *Client) {
 	})
 }
 
-// onDisconnect removes the client from matchmaking and notifies the opponent.
+// onDisconnect removes the client from matchmaking and, when it was in a
+// match, tells the session, which waits for the player to rejoin.
 func (gs *GameServer) onDisconnect(c *Client) {
+	// The player rejoined on another connection: this one is just the old one.
+	if current := gs.hub.ClientByPlayerID(c.PlayerID); current != nil && current != c {
+		return
+	}
+
 	gs.matchmaker.Cancel(c.PlayerID)
 
-	if !c.ArenaID.IsNil() {
-		gs.hub.Broadcast(c.ArenaID, api.OutMessage{
-			Action: api.OppDisconnectedAction,
-			Data:   DisconnectResponse{PlayerID: c.PlayerID},
-		})
+	if session := gs.sessionByPlayerID(c.PlayerID); session != nil {
+		session.HandleDisconnect(c.PlayerID, c.Quit)
 	}
 }
 
@@ -112,6 +117,9 @@ func (gs *GameServer) onMessage(c *Client, msg api.InMessage) {
 
 	case api.CancelFriendRoomAction:
 		gs.matchmaker.CancelFriendRoom(c.PlayerID)
+
+	case api.RejoinMatchAction:
+		gs.rejoinMatch(c, msg.Data)
 
 	default:
 		session := gs.sessionByPlayerID(c.PlayerID)
@@ -152,11 +160,15 @@ func (gs *GameServer) startSession(arena *game.Arena, c *Client) {
 			gs.sessions.Delete(arena.ID)
 			gs.playerSession.Delete(p1.ID)
 			gs.playerSession.Delete(p2.ID)
+			gs.seats.Delete(session.RejoinToken(0))
+			gs.seats.Delete(session.RejoinToken(1))
 			gs.matchmaker.CloseArena(arena.ID)
 		}
 		gs.sessions.Store(arena.ID, session)
 		gs.playerSession.Store(p1.ID, session)
 		gs.playerSession.Store(p2.ID, session)
+		gs.seats.Store(session.RejoinToken(0), seat{session: session, playerID: p1.ID})
+		gs.seats.Store(session.RejoinToken(1), seat{session: session, playerID: p2.ID})
 
 		go gs.pumpEvents(session.P1Events, p1.ID)
 		go gs.pumpEvents(session.P2Events, p2.ID)
@@ -216,6 +228,45 @@ func (gs *GameServer) joinFriendGame(c *Client, data json.RawMessage) {
 	}
 }
 
+// seat is a player's place in a match, for rejoining it.
+type seat struct {
+	session  *game.Session
+	playerID ds.ID
+}
+
+// rejoinMatch puts the client back into the match its rejoin token is for,
+// as the same player, or ends that match with the player losing when they
+// abandon it. An unknown token (the match is over) gets rejoin_failed.
+func (gs *GameServer) rejoinMatch(c *Client, data json.RawMessage) {
+	var req game.RejoinMatchPayload
+	err := json.Unmarshal(data, &req)
+	if err != nil || req.Token == "" {
+		c.Send(errMsg("invalid request"))
+		return
+	}
+
+	v, ok := gs.seats.Load(req.Token)
+	if !ok {
+		c.Send(api.OutMessage{Action: api.RejoinFailedAction})
+		return
+	}
+	st := v.(seat)
+
+	gs.matchmaker.Cancel(c.PlayerID)
+	gs.hub.Rebind(c, st.playerID)
+	c.ArenaID = st.session.Arena.ID
+
+	if req.Abandon {
+		st.session.Abandon(st.playerID)
+		return
+	}
+
+	err = st.session.Rejoin(st.playerID)
+	if err != nil {
+		c.Send(api.OutMessage{Action: api.RejoinFailedAction})
+	}
+}
+
 // errMsg builds a standard error OutMessage.
 func errMsg(msg string) api.OutMessage {
 	return api.OutMessage{Action: api.ErrorAction, Data: map[string]string{"message": msg}}
@@ -232,11 +283,6 @@ type ConnectedResponse struct {
 
 	// AuthError explains why a presented ticket was rejected.
 	AuthError string `json:"auth_error,omitempty"`
-}
-
-// DisconnectResponse is broadcast when a participant drops connection mid-game.
-type DisconnectResponse struct {
-	PlayerID ds.ID `json:"player_id"`
 }
 
 // ErrorResponse holds a standardized error payload.

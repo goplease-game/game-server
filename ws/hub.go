@@ -56,12 +56,22 @@ type Client struct {
 	// AuthError is why a presented game ticket was rejected, if it was.
 	AuthError error
 
+	// Quit is set when the client closed the connection itself (a close
+	// frame), as opposed to the connection breaking. Set before the
+	// disconnect event is sent.
+	Quit bool
+
 	hub  *Hub
 	conn *websocket.Conn
 
 	// send is a buffered channel used as an outbound message queue to the client.
 	// Messages are consumed by writePump in a separate goroutine.
 	send chan []byte
+	// sendMu guards sending to and closing send: a session may still
+	// deliver an event while the hub unregisters the client.
+	sendMu sync.Mutex
+	// sendClosed is set, under sendMu, once send is closed.
+	sendClosed bool
 }
 
 func newClient(hub *Hub, conn *websocket.Conn, playerID ds.ID) *Client {
@@ -88,11 +98,30 @@ func (c *Client) Send(msg api.OutMessage) {
 		return
 	}
 
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+
+	if c.sendClosed {
+		return // the client is gone; nobody reads the queue any more
+	}
+
 	select {
 	case c.send <- b:
 	default:
 		// Buffer full — drop and let the write pump detect the dead connection.
 		log.Printf("[ws] send buffer full for client %s, dropping message", c.ID)
+	}
+}
+
+// closeSend closes the outbound queue, which stops writePump. Send does
+// nothing afterwards.
+func (c *Client) closeSend() {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+
+	if !c.sendClosed {
+		c.sendClosed = true
+		close(c.send)
 	}
 }
 
@@ -116,6 +145,7 @@ func (c *Client) readPump() {
 	for {
 		_, raw, err := c.conn.ReadMessage()
 		if err != nil {
+			c.Quit = websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway)
 			if websocket.IsUnexpectedCloseError(err,
 				websocket.CloseGoingAway, websocket.CloseAbnormalClosure) {
 				log.Printf("[ws] unexpected close from client %s: %v", c.ID, err)
@@ -270,6 +300,25 @@ func (h *Hub) ClientByPlayerID(playerID ds.ID) *Client {
 	return h.clientByPlayer[playerID]
 }
 
+// Rebind makes c the connection of playerID, for a player who rejoins a
+// match on a new connection. A connection still held by playerID (the old
+// one, not yet noticed as dead) is closed.
+func (h *Hub) Rebind(c *Client, playerID ds.ID) {
+	h.mu.Lock()
+	if h.clientByPlayer[c.PlayerID] == c {
+		delete(h.clientByPlayer, c.PlayerID)
+	}
+	old := h.clientByPlayer[playerID]
+	c.PlayerID = playerID
+	h.clientByPlayer[playerID] = c
+	h.mu.Unlock()
+
+	if old != nil && old != c {
+		log.Printf("[hub] player %s rejoined on %s, closing %s", playerID, c.ID, old.ID)
+		_ = old.conn.Close()
+	}
+}
+
 // ServeWS upgrades an HTTP request to a WebSocket connection,
 // creates a client instance, and registers it in the hub.
 //
@@ -357,13 +406,17 @@ func (h *Hub) registryLoop() {
 
 		case c := <-h.unregister:
 			h.mu.Lock()
+			playerID := c.PlayerID
 			if _, ok := h.clients[c.ID]; ok {
 				delete(h.clients, c.ID)
-				delete(h.clientByPlayer, c.PlayerID)
-				close(c.send)
+				// A player who rejoined is held by the new connection now.
+				if h.clientByPlayer[playerID] == c {
+					delete(h.clientByPlayer, playerID)
+				}
+				c.closeSend()
 			}
 			h.mu.Unlock()
-			log.Printf("[hub] disconnected: %s (player %s)", c.ID, c.PlayerID)
+			log.Printf("[hub] disconnected: %s (player %s)", c.ID, playerID)
 			h.Events <- Event{Kind: EventDisconnected, Client: c}
 
 		case env := <-h.dispatch:

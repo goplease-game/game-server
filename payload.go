@@ -17,6 +17,19 @@ type NewGamePayload struct {
 	TurnTimeSeconds            int        `json:"turn_time_seconds"`
 	MaxPhantomAPPerUnitPerTurn int        `json:"max_phantom_ap_per_unit_per_turn"`
 	Round                      int        `json:"round"`
+	// ActiveUnitID is the unit whose turn it is; set when a player rejoins
+	// a match in play.
+	ActiveUnitID ds.ID `json:"active_unit_id,omitzero"`
+	// RejoinToken lets this player get back into the match after the
+	// connection drops: see RejoinMatchPayload. Keep it secret.
+	RejoinToken string `json:"rejoin_token,omitempty"`
+}
+
+// RejoinMatchPayload is sent by a client to get back into a match it lost
+// the connection to. Abandon leaves the match instead: the player loses.
+type RejoinMatchPayload struct {
+	Token   string `json:"token"`
+	Abandon bool   `json:"abandon,omitempty"`
 }
 
 // PlaceUnitPayload is the payload for placing a unit on the board at a specific coordinate.

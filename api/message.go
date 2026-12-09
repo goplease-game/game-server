@@ -1,6 +1,6 @@
 // Package api ...
 // TODO find a better place for this code
-package api //nolint:revive
+package api
 
 import "encoding/json"
 
