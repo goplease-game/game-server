@@ -823,6 +823,7 @@ func (s *Session) newGamePayload(myIndex int) NewGamePayload {
 		Queue:                      arena.UnitsQueue,
 		Player:                     arena.Players[myIndex],
 		Opponent:                   arena.Players[1-myIndex].Name,
+		OpponentIsBot:              arena.Players[1-myIndex].IsBot,
 		Round:                      arena.CurrentRound,
 		ActiveUnitID:               activeUnitID,
 		RejoinToken:                s.rejoinTokens[myIndex],

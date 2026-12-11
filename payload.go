@@ -23,6 +23,9 @@ type NewGamePayload struct {
 	// RejoinToken lets this player get back into the match after the
 	// connection drops: see RejoinMatchPayload. Keep it secret.
 	RejoinToken string `json:"rejoin_token,omitempty"`
+	// OpponentIsBot is set when the opponent is computer-controlled, so the
+	// client can mark the bot as one.
+	OpponentIsBot bool `json:"opponent_is_bot,omitempty"`
 }
 
 // RejoinMatchPayload is sent by a client to get back into a match it lost

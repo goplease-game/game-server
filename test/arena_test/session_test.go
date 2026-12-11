@@ -138,3 +138,31 @@ func TestTurnMovesOnWhenActingUnitDies(t *testing.T) {
 		t.Fatalf("expected July's turn after Bas, active is %s", ar.ActiveUnitID)
 	}
 }
+
+// new_game tells a player whether the opponent is a bot, and only then.
+func TestNewGameSaysOpponentIsBot(t *testing.T) {
+	ar, _, p2 := setupGame(t)
+	p2.IsBot = true
+	s := game.NewSessionFromSnapshot(ar)
+	s.Start()
+
+	for _, tc := range []struct {
+		events chan api.OutMessage
+		want   bool
+	}{
+		{events: s.P1Events, want: true},  // plays against the bot
+		{events: s.P2Events, want: false}, // the bot plays against a person
+	} {
+		msgs := drain(tc.events)
+		if len(msgs) == 0 || msgs[0].Action != api.NewGameAction {
+			t.Fatalf("got %v first, want new_game", msgs)
+		}
+		payload, ok := msgs[0].Data.(game.NewGamePayload)
+		if !ok {
+			t.Fatalf("new_game data is %T", msgs[0].Data)
+		}
+		if payload.OpponentIsBot != tc.want {
+			t.Errorf("OpponentIsBot = %v, want %v", payload.OpponentIsBot, tc.want)
+		}
+	}
+}
