@@ -9,6 +9,7 @@ import (
 // MoveCause is how the game log tells a unit moved, as in "Boo was pushed to 1:0".
 type MoveCause string
 
+// Move causes, by the ability that moves the unit.
 const (
 	MovePushed   MoveCause = "was pushed to" // Power Push
 	MovePulled   MoveCause = "was pulled to" // Grappling Hook

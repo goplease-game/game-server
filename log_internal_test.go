@@ -36,15 +36,14 @@ func newLogTest(t *testing.T) *logTest {
 	return &logTest{t: t, ar: ar, s: NewSessionFromSnapshot(ar), p1: p1, p2: p2}
 }
 
-// put places a unit of p's party at q:r, whoever's turn to place it is.
-func (lt *logTest) put(p *Player, templateID, q, r int) *Unit {
+// put places a unit of p's party on the cell at, whoever's turn to place it is.
+func (lt *logTest) put(p *Player, templateID int, at HexCoord) *Unit {
 	lt.t.Helper()
 
 	_, idx := lt.ar.PlayerByID(p.ID)
 	lt.ar.Players[0].UnitsPlacedThisRound = idx
 	lt.ar.Players[1].UnitsPlacedThisRound = 0
 
-	at := HexCoord{Q: q, R: r}
 	cell := lt.ar.Board.Cells[at]
 	cell.IsSafeZone = true
 	cell.SafeZonePlayer = idx
@@ -60,7 +59,7 @@ func (lt *logTest) put(p *Player, templateID, q, r int) *Unit {
 	return u
 }
 
-// use runs the handler of ability id cast by u at at and logs its states.
+// use runs the handler of ability id cast by u on the cell at and logs its states.
 func (lt *logTest) use(u *Unit, id ability.ID, at HexCoord) {
 	lt.t.Helper()
 
@@ -87,7 +86,7 @@ func (lt *logTest) wantLine(want string) {
 // so, or the unit looks to stand where it last moved.
 func TestTemporalAnchorReturnIsLogged(t *testing.T) {
 	lt := newLogTest(t)
-	grit := lt.put(lt.p1, logTestGritID, 0, 0)
+	grit := lt.put(lt.p1, logTestGritID, HexCoord{Q: 0, R: 0})
 	start := grit.PosVal()
 
 	ApplyStatusToUnit(lt.ar, status.TemporalAnchor, grit, grit)
@@ -113,8 +112,8 @@ func TestTemporalAnchorReturnIsLogged(t *testing.T) {
 
 func TestPowerPushIsLogged(t *testing.T) {
 	lt := newLogTest(t)
-	grit := lt.put(lt.p1, logTestGritID, 0, 0)
-	july := lt.put(lt.p2, logTestJulyID, 0, 1)
+	grit := lt.put(lt.p1, logTestGritID, HexCoord{Q: 0, R: 0})
+	july := lt.put(lt.p2, logTestJulyID, HexCoord{Q: 0, R: 1})
 	start := july.PosVal()
 
 	lt.use(grit, ability.PowerPush, start)
@@ -127,8 +126,8 @@ func TestPowerPushIsLogged(t *testing.T) {
 
 func TestGrapplingHookIsLogged(t *testing.T) {
 	lt := newLogTest(t)
-	grit := lt.put(lt.p1, logTestGritID, 0, 0)
-	bas := lt.put(lt.p2, logTestBasID, 0, 3)
+	grit := lt.put(lt.p1, logTestGritID, HexCoord{Q: 0, R: 0})
+	bas := lt.put(lt.p2, logTestBasID, HexCoord{Q: 0, R: 3})
 	start := bas.PosVal()
 
 	lt.use(grit, ability.GrapplingHook, start)
@@ -141,8 +140,8 @@ func TestGrapplingHookIsLogged(t *testing.T) {
 
 func TestTranslocationIsLogged(t *testing.T) {
 	lt := newLogTest(t)
-	mist := lt.put(lt.p1, logTestMistID, 0, 0)
-	july := lt.put(lt.p2, logTestJulyID, 0, 2)
+	mist := lt.put(lt.p1, logTestMistID, HexCoord{Q: 0, R: 0})
+	july := lt.put(lt.p2, logTestJulyID, HexCoord{Q: 0, R: 2})
 
 	lt.use(mist, ability.Translocation, july.PosVal())
 
