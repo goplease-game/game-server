@@ -120,7 +120,7 @@ func powerPushHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err erro
 	cell, exists := a.Board.Cells[pos]
 	if exists && cell.Unit == nil {
 		state.With(a.relocateUnit(target, pos))
-		state.ToAll(ApplyState{MoveTo: new(pos), ToUnitID: target.ID})
+		state.ToAll(ApplyState{MoveTo: new(pos), MoveCause: MovePushed, ToUnitID: target.ID})
 	} else {
 		dealDmg = e.Ab.Effect.DealAltDamage
 		state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
@@ -182,8 +182,8 @@ func translocationHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err 
 	a.Board.Cells[from].Unit = target
 
 	state.ToOpp(
-		ApplyState{MoveTo: new(to), ToUnitID: e.By.ID},
-		ApplyState{MoveTo: new(from), ToUnitID: target.ID},
+		ApplyState{MoveTo: new(to), MoveCause: MoveSwapped, ToUnitID: e.By.ID},
+		ApplyState{MoveTo: new(from), MoveCause: MoveSwapped, ToUnitID: target.ID},
 	)
 
 	return
@@ -432,7 +432,7 @@ func grapplingHookHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err 
 	dest := a.Board.PullDestination(target.PosVal(), e.By.PosVal(), e.Ab.Effect.Pull)
 	if dest != target.PosVal() {
 		state.With(a.relocateUnit(target, dest))
-		state.ToAll(ApplyState{MoveTo: new(dest), ToUnitID: target.ID})
+		state.ToAll(ApplyState{MoveTo: new(dest), MoveCause: MovePulled, ToUnitID: target.ID})
 	}
 
 	if target.Alive() && target.IsEnemy(e.By) {

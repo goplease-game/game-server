@@ -134,6 +134,9 @@ func useBodyguardAbility(a *Arena, unit *Unit) (st ApplyStates) {
 		if u.ID == unit.ID { // a bodyguard does not guard itself
 			continue
 		}
+		if !u.CanReact() {
+			continue
+		}
 
 		unit.keepsShield = true
 		if unit.CurrentShield > 0 {

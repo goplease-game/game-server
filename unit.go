@@ -193,6 +193,12 @@ func (u *Unit) AbilityReady(id ability.ID) bool {
 	return u.Cooldowns[id] <= 0
 }
 
+// CanReact reports whether the unit can answer what others do with its
+// passives (Cover Fire, Opportunity, auras and the like). A stunned unit can't.
+func (u *Unit) CanReact() bool {
+	return u.Alive() && !u.HasStatus(status.Stunned)
+}
+
 // StartingUnits creates a unit for each unit of party p, all owned by playerID.
 func StartingUnits(playerID ds.ID, p party.Party) []*Unit {
 	units := make([]*Unit, len(p.Units))

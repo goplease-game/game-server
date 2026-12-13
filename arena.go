@@ -383,8 +383,11 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 		}
 	}
 
-	// Reduce ability cooldowns
+	// Reduce ability cooldowns. Per-round ones wait for the next round.
 	for abID, cd := range u.Cooldowns {
+		if ability.ByID(abID).PerRound {
+			continue
+		}
 		if cd > 0 {
 			cd--
 			u.Cooldowns[abID] = cd
@@ -494,6 +497,23 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 	a.Stats.RecordAbilityUse(u.OwnerID, string(ab.ID))
 
 	return state, nil
+}
+
+// ResetRoundCooldowns makes the abilities that work once per round ready
+// again. It is called when a new round starts.
+func (a *Arena) ResetRoundCooldowns() (state ApplyStates) {
+	for _, u := range a.UnitsQueue {
+		for abID, cd := range u.Cooldowns {
+			if cd <= 0 || !ability.ByID(abID).PerRound {
+				continue
+			}
+
+			u.SetCooldown(abID, 0)
+			state.ToAll(ApplyState{SetCooldown: &map[ability.ID]int{abID: 0}, ToUnitID: u.ID})
+		}
+	}
+
+	return
 }
 
 // DealDamageToUnit processes an incoming damage event against a unit, reducing shields first before harming health points.

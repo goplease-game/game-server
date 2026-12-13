@@ -102,7 +102,10 @@ func (r *TriggerRegistry) TurnStarted(a *Arena, u *Unit) (state ApplyStates) {
 	u.movedThisTurn = false
 	u.CurrentMP = u.BaseMP
 
-	state.ToSelf(ApplyState{SetMP: new(u.CurrentMP), ToUnitID: u.ID})
+	// To all, not to self: Global states reach the player before Self ones
+	// (see Session.broadcastStates), so a Self reset would arrive after a
+	// status's own change to MP this turn start (Hamstrung) and undo it.
+	state.ToAll(ApplyState{SetMP: new(u.CurrentMP), ToUnitID: u.ID})
 
 	for _, handler := range r.onTurnStart {
 		state.With(handler(a, u))
@@ -186,7 +189,7 @@ func useCoverFireAbility(a *Arena, source, target *Unit) (st ApplyStates) {
 
 	unitsWithCoverFire := a.EnemiesInRangeHavingAbility(source, ab.Range, id)
 	for _, u := range unitsWithCoverFire {
-		if !u.AbilityReady(id) {
+		if !u.CanReact() || !u.AbilityReady(id) {
 			continue
 		}
 
@@ -223,7 +226,7 @@ func useOpportunityAbility(a *Arena, source, target *Unit) (state ApplyStates) {
 		}
 
 		u := c.Unit
-		if !u.Alive() || u.IsEnemy(source) {
+		if !u.CanReact() || u.IsEnemy(source) {
 			continue
 		}
 		if u.ID == source.ID { // cannot have opportunity for your own attack
@@ -253,6 +256,9 @@ func useFocusFieldAbility(a *Arena, unit *Unit) (st ApplyStates) {
 	unitsWithFocusField := a.AlliesInRangeHavingAbility(unit, ab.Range, id)
 	for _, u := range unitsWithFocusField {
 		if u.ID == unit.ID { // cannot have FF to yourself
+			continue
+		}
+		if !u.CanReact() {
 			continue
 		}
 
@@ -295,7 +301,7 @@ func useBottomlessVialAbility(a *Arena, _, target *Unit) (st ApplyStates) {
 
 	units := a.AlliesInRangeHavingAbility(target, ab.AreaRadius, id)
 	for _, u := range units {
-		if !u.AbilityReady(id) {
+		if !u.CanReact() || !u.AbilityReady(id) {
 			continue
 		}
 

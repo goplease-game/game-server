@@ -29,6 +29,17 @@ func TestCatalogListsEveryAbility(t *testing.T) {
 	}
 }
 
+// A PerRound ability works once per round: its cooldown only marks it as
+// used this round, so it must be exactly 1.
+func TestPerRoundAbilitiesHaveCooldownOne(t *testing.T) {
+	for _, id := range ability.Registered() {
+		a := ability.ByID(id)
+		if a.PerRound && a.Cooldown != 1 {
+			t.Errorf("%s is PerRound with Cooldown %d, want 1", id, a.Cooldown)
+		}
+	}
+}
+
 func TestKindAndRequirement(t *testing.T) {
 	cases := []struct {
 		id   ability.ID
