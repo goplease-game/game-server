@@ -124,7 +124,7 @@ var markedStatus = &Status{
 // stunnedStatus is the static definition for the Stunned status.
 var stunnedStatus = &Status{
 	Name:        "Stunned",
-	Description: "This unit is stunned and cannot take its next action.",
+	Description: "This unit is stunned: it cannot take its next action and its passives don't react to anything.",
 	Duration:    1,
 	Type:        Stunned,
 	Alignment:   Negative,

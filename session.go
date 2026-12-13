@@ -299,6 +299,16 @@ func (s *Session) handleUnitMoved(playerID ds.ID, data json.RawMessage) {
 
 	states, err := s.Arena.MoveUnit(req.UnitID, req.Coord, playerID)
 	if err != nil {
+		// The client moves its unit before the server answers: put it back
+		// where the server has it, with the move points it really has.
+		s.send(playerID, api.OutMessage{
+			Action: api.ApplyStateAction,
+			Data: []ApplyState{{
+				MoveTo:   new(u.PosVal()),
+				SetMP:    new(u.CurrentMP),
+				ToUnitID: u.ID,
+			}},
+		})
 		s.sendErr(playerID, err.Error())
 		return
 	}
@@ -580,6 +590,7 @@ func (s *Session) startNewRound() {
 	ar.Players[1].UnitsPlacedThisRound = 0
 
 	s.broadcast(api.OutMessage{Action: api.NewRound})
+	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.ResetRoundCooldowns())
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.DecayCorpses())
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.RecalculatePhantomAP())
 	s.advanceGameLoop()
@@ -759,6 +770,9 @@ func (s *Session) logState(st ApplyState) {
 	}
 	if st.ChangeAP != nil {
 		s.Log.LogEffect(fmt.Sprintf("%s received <ap>%d</ap> AP", unit, *st.ChangeAP))
+	}
+	if st.MoveTo != nil && st.MoveCause != "" {
+		s.Log.LogEffect(fmt.Sprintf("%s %s %s", unit, st.MoveCause, *st.MoveTo))
 	}
 	if st.IsDead {
 		s.Log.LogEffect(unit + " died")

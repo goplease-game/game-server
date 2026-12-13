@@ -86,7 +86,12 @@ type Ability struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Cooldown    int       `json:"cooldown"`
-	DamageHint  string    `json:"damage_hint"`
+	// PerRound makes the ability work at most once per round: its cooldown
+	// lasts until the next round starts instead of ticking down at the end
+	// of the unit's own turns. A PerRound ability always has Cooldown 1:
+	// the cooldown only marks it as used this round.
+	PerRound   bool   `json:"per_round,omitempty"`
+	DamageHint string `json:"damage_hint"`
 
 	Range      int            `json:"range"`
 	TargetMode TargetMode     `json:"target_mode"`

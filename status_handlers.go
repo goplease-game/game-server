@@ -282,7 +282,7 @@ var temporalAnchorSH = &statusHandler{
 			a.Board.Cells[u.PosVal()].Unit = nil
 			u.Pos = &prevPos
 			a.Board.Cells[prevPos].Unit = u
-			state.ToAll(ApplyState{MoveTo: new(prevPos), ToUnitID: u.ID})
+			state.ToAll(ApplyState{MoveTo: new(prevPos), MoveCause: MoveReturned, ToUnitID: u.ID})
 		}
 
 		return

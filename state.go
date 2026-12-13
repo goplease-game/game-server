@@ -6,6 +6,17 @@ import (
 	"github.com/goplease-game/game-server/ds"
 )
 
+// MoveCause is how the game log tells a unit moved, as in "Boo was pushed to 1:0".
+type MoveCause string
+
+// Move causes, by the ability that moves the unit.
+const (
+	MovePushed   MoveCause = "was pushed to" // Power Push
+	MovePulled   MoveCause = "was pulled to" // Grappling Hook
+	MoveSwapped  MoveCause = "swapped to"    // Translocation, both units
+	MoveReturned MoveCause = "returned to"   // Temporal Anchor, at the end of the turn
+)
+
 // ApplyState represents a single, atomic state mutation applied to a unit or player.
 // Sequential execution of these states forms the visual timeline on the client side.
 type ApplyState struct {
@@ -18,6 +29,10 @@ type ApplyState struct {
 
 	// Movement
 	MoveTo *HexCoord `json:"move_to,omitempty"` // New position on the grid
+	// MoveCause says in the game log why the unit moved to MoveTo. A MoveTo
+	// without one is not logged: the action that caused it already says where
+	// the unit went (Shadow Step).
+	MoveCause MoveCause `json:"-"`
 
 	// Delta changes used to trigger floating text or combat UI animations
 	ChangeHP     *int `json:"change_hp,omitempty"`
