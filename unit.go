@@ -59,10 +59,6 @@ type Unit struct {
 	// movedThisTurn is set when the unit moves itself during its turn:
 	// walking, or an ability of its own that moves it. Steady Aim reads it.
 	movedThisTurn bool
-	// keepsShield is set at the start of the unit's turn when an ally with
-	// Bodyguard stands next to it: its shield does not decay at the end of
-	// that turn.
-	keepsShield bool
 }
 
 // actionPoints is what every unit gets per turn.

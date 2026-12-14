@@ -3,6 +3,7 @@ package bot
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	game "github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/api"
@@ -37,6 +38,8 @@ type chanTransport struct {
 	handle func(api.Action, json.RawMessage)
 	inbox  chan api.InMessage
 	stop   chan struct{}
+
+	stopOnce sync.Once
 }
 
 func newChanTransport(playerID ds.ID, session *game.Session) *chanTransport {
@@ -84,4 +87,5 @@ func (t *chanTransport) send(action api.Action, data any) {
 	t.handle(action, b)
 }
 
-func (t *chanTransport) close() { close(t.stop) }
+// close stops the read loop. Safe to call more than once.
+func (t *chanTransport) close() { t.stopOnce.Do(func() { close(t.stop) }) }

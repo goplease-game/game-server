@@ -13,7 +13,11 @@ type Player struct {
 	PlayerIndex int     `json:"-"`     // 0 or 1
 	Units       []*Unit `json:"units"` // units at hand
 
-	PhantomAP            int `json:"phantom_ap"`
+	PhantomAP int `json:"phantom_ap"`
+	// PhantomAPSpent is the Phantom AP the player has spent this round. A
+	// recount mid-round (when a unit dies) takes it off, so a kill does not
+	// give back what was already spent.
+	PhantomAPSpent       int `json:"-"`
 	UnitsPlacedThisRound int `json:"-"`
 
 	Ready bool `json:"-"`
