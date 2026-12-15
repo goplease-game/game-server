@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"encoding/json"
 	"testing"
 
 	game "github.com/goplease-game/game-server"
@@ -92,6 +93,38 @@ func TestPriorityTargetFollowsProvoker(t *testing.T) {
 
 	if got := b.priorityTarget(u); got != provoker {
 		t.Fatalf("priority target = %v, want the provoker", got.PosVal())
+	}
+}
+
+// A provoked unit hits its provoker where it stands, though it could walk
+// to a kill elsewhere. Provoked comes over JSON, as in a real game, so the
+// provoker's ID arrives as a string.
+func TestProvokedUnitHitsProvokerWithoutMoving(t *testing.T) {
+	u := testUnit(botOwner, -2, 0, 10, 1, 3, ability.BasicMeleeAttack)
+	provoker := enemy(-1, 0, 20, 1)
+	weak := enemy(1, 0, 1, 1) // a kill two steps away
+	b := testBot(u, provoker, weak)
+
+	provoked := status.Provoked
+	data, err := json.Marshal([]game.ApplyState{{
+		ToUnitID:      u.ID,
+		AddStatus:     &provoked,
+		AddStatusMeta: map[string]any{"provoker": provoker.ID},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.handleApplyState(data)
+
+	act := b.simulateUnitTurn(u)
+	if act == nil || act.useAbility == nil {
+		t.Fatalf("action = %+v, want an attack", act)
+	}
+	if act.moveUnit != nil {
+		t.Errorf("moved to %v, want to stay next to the provoker", *act.moveUnit)
+	}
+	if got := *act.useAbility.target; got != provoker.PosVal() {
+		t.Errorf("attacked %v, want the provoker at %v", got, provoker.PosVal())
 	}
 }
 

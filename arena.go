@@ -121,6 +121,21 @@ type Arena struct {
 	DisableBot       bool
 	DisableTurnTimer bool
 
+	// LoseOnFirstDeath makes the first player lose as soon as one of their
+	// units dies, not when the last one does. Puzzle scenarios use it for
+	// goals like "every hero must survive".
+	LoseOnFirstDeath bool
+
+	// WinAfterRounds, when above zero, makes the first player win once that
+	// many rounds are over with the game still on. Puzzle scenarios use it
+	// for goals like "hold out for 5 rounds".
+	WinAfterRounds int
+	heldOut        bool // the rounds of WinAfterRounds are over
+
+	// DisablePhantomAP grants no Phantom AP to either player, however uneven
+	// the unit counts. Puzzle scenarios use it to keep a fight outnumbered.
+	DisablePhantomAP bool
+
 	// Friendly is set for games started from a friend room. They never count
 	// towards the ladder.
 	Friendly bool
@@ -168,7 +183,16 @@ func (a *Arena) FinalizeStats(now time.Time) {
 }
 
 // CheckGameOver returns the loser's array index if one side has no living units left, or -1 if the game continues.
+// With LoseOnFirstDeath the first player loses once any of their units is dead.
+// With WinAfterRounds the second player loses once that many rounds are over.
 func (a *Arena) CheckGameOver() int {
+	if a.LoseOnFirstDeath && a.hasDeadUnit(a.Players[0].ID) {
+		return 0
+	}
+	if a.heldOut {
+		return 1
+	}
+
 	for i, p := range a.Players {
 		hasAlive := false
 		for _, u := range a.UnitsQueue {
@@ -395,12 +419,13 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 		}
 	}
 
-	// Shield decays by 1 every turn, unless a Bodyguard guarded the unit.
-	if u.CurrentShield > 0 && !u.keepsShield {
+	// Shield decays by 1 every turn, unless the unit ends it next to a Bodyguard.
+	bodyguard, guarded := useBodyguardAbility(a, u)
+	state.With(bodyguard)
+	if u.CurrentShield > 0 && !guarded {
 		u.CurrentShield--
 		state.ToAll(ApplyState{SetShield: &u.CurrentShield, ToUnitID: u.ID})
 	}
-	u.keepsShield = false
 	u.movedThisTurn = false
 
 	a.advanceActiveUnit()
@@ -466,6 +491,7 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 			}
 
 			player.PhantomAP--
+			player.PhantomAPSpent++
 			u.PhantomAPUsedThisTurn++
 
 			state.ToSelf(ApplyState{SetPhantomAP: &player.PhantomAP})
@@ -636,6 +662,9 @@ func (a *Arena) RemoveUnitFromQueue(unitID ds.ID) {
 }
 
 // RecalculatePhantomAP dynamically calculates the compensation action points assigned due to asymmetrical team populations.
+// A player is owed the difference in unit counts per round, less what they
+// already spent this round: a death mid-round changes the counts but must not
+// refill spent Phantom AP. The session clears Player.PhantomAPSpent when a round starts.
 func (a *Arena) RecalculatePhantomAP() (state ApplyStates) {
 	counts := [2]int{}
 	for i, p := range a.Players {
@@ -648,8 +677,10 @@ func (a *Arena) RecalculatePhantomAP() (state ApplyStates) {
 
 	for i := range a.Players {
 		delta := counts[1-i] - counts[i] //nolint:gosec
-		delta = max(0, delta)
-		a.Players[i].PhantomAP = delta
+		a.Players[i].PhantomAP = max(0, delta-a.Players[i].PhantomAPSpent)
+		if a.DisablePhantomAP {
+			a.Players[i].PhantomAP = 0
+		}
 	}
 
 	state.ToSelf(ApplyState{SetPhantomAP: new(a.Players[a.ActivePlayer].PhantomAP)})
@@ -816,6 +847,33 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 	}
 
 	return a.validateAbilityTargetMode(caster, ab, targetAt)
+}
+
+// hasDeadUnit reports whether a unit of the player lies dead on the board.
+// The dead leave the queue but stay on the board as corpses.
+func (a *Arena) hasDeadUnit(playerID ds.ID) bool {
+	for _, c := range a.Board.Cells {
+		if c != nil && c.Unit != nil && c.Unit.IsDead && c.Unit.OwnerID == playerID {
+			return true
+		}
+	}
+
+	return false
+}
+
+// nothingToPlace reports whether the arena is about to place units while
+// neither player has any in hand, as a prepared scenario arena is.
+func (a *Arena) nothingToPlace() bool {
+	if a.Phase != PlacementPhase {
+		return false
+	}
+	for _, p := range a.Players {
+		if p != nil && p.HasUnitsInHand() {
+			return false
+		}
+	}
+
+	return true
 }
 
 // validateAbilityTargetMode checks the unit at targetAt against ab's TargetMode rules.

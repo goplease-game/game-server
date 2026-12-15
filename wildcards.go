@@ -124,9 +124,14 @@ func steadyAimBonus(u *Unit) int {
 	return ability.ByID(ability.SteadyAim).Effect.BonusDamage
 }
 
-// useBodyguardAbility lets the unit keep its shield at the end of this turn
-// when it starts the turn next to an ally with Bodyguard.
-func useBodyguardAbility(a *Arena, unit *Unit) (st ApplyStates) {
+// useBodyguardAbility is called as the unit ends its turn. It reports whether
+// an ally with Bodyguard stands next to the unit then, so its shield does not
+// decay: what counts is where the unit ends the turn, not where it started.
+func useBodyguardAbility(a *Arena, unit *Unit) (st ApplyStates, guarded bool) {
+	if unit.CurrentShield < 1 {
+		return
+	}
+
 	id := ability.Bodyguard
 	ab := ability.ByID(id)
 
@@ -138,16 +143,13 @@ func useBodyguardAbility(a *Arena, unit *Unit) (st ApplyStates) {
 			continue
 		}
 
-		unit.keepsShield = true
-		if unit.CurrentShield > 0 {
-			st.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{
-				UnitID:    u.ID,
-				AbilityID: id,
-				Target:    unit.Pos,
-			}), ToUnitID: unit.ID})
-		}
+		st.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{
+			UnitID:    u.ID,
+			AbilityID: id,
+			Target:    unit.Pos,
+		}), ToUnitID: unit.ID})
 
-		return // trigger only once
+		return st, true // trigger only once
 	}
 
 	return

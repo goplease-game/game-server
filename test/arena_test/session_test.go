@@ -166,3 +166,38 @@ func TestNewGameSaysOpponentIsBot(t *testing.T) {
 		}
 	}
 }
+
+// An arena with every unit already on the board has nothing to place: its
+// first round is a play round, round 1, not an empty round 1 and then round 2.
+func TestPreparedArenaStartsAtRoundOne(t *testing.T) {
+	ar, p1, p2 := setupGame(t)
+	placeUnit(t, ar, p1.ID, SilverID, 0, 0)
+	placeUnit(t, ar, p2.ID, JulyID, 0, 3)
+	p1.Units, p2.Units = nil, nil // nothing left in hand
+	ar.CurrentRound = 0
+	ar.DisableTurnTimer = true
+
+	s := game.NewSessionFromSnapshot(ar)
+	s.Start()
+	newGame, ok := drain(s.P1Events)[0].Data.(game.NewGamePayload)
+	if !ok {
+		t.Fatalf("first message is not new_game")
+	}
+
+	s.Handle(p1.ID, api.ReadyToPlay, nil)
+	s.Handle(p2.ID, api.ReadyToPlay, nil)
+
+	var newRounds int
+	for _, m := range drain(s.P1Events) {
+		if m.Action == api.NewRound {
+			newRounds++
+		}
+	}
+	// The client counts rounds from new_game's and adds one on each new_round.
+	if got := newGame.Round + newRounds; got != 1 || ar.CurrentRound != 1 {
+		t.Errorf("client is at round %d, server at %d; want 1 and 1", got, ar.CurrentRound)
+	}
+	if ar.Phase != game.PlayPhase {
+		t.Errorf("phase is %v, want play", ar.Phase)
+	}
+}

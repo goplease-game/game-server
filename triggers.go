@@ -25,7 +25,6 @@ func init() {
 		},
 		onTurnStart: []onTurnStartHandler{
 			useFocusFieldAbility,
-			useBodyguardAbility,
 			recalculateFrenzyAbility,
 			handleOnTurnStartStatuses,
 			handleImpatience,
