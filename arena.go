@@ -209,18 +209,6 @@ func (a *Arena) CheckGameOver() int {
 	return -1
 }
 
-// hasDeadUnit reports whether a unit of the player lies dead on the board.
-// The dead leave the queue but stay on the board as corpses.
-func (a *Arena) hasDeadUnit(playerID ds.ID) bool {
-	for _, c := range a.Board.Cells {
-		if c != nil && c.Unit != nil && c.Unit.IsDead && c.Unit.OwnerID == playerID {
-			return true
-		}
-	}
-
-	return false
-}
-
 // ActingUnit finds and returns the pointer to the unit that currently possesses the active turn token.
 func (a *Arena) ActingUnit() *Unit {
 	for _, u := range a.UnitsQueue {
@@ -249,21 +237,6 @@ func (a *Arena) MarkPlayerReady(playerID ds.ID) (bothReady bool) {
 // IsPlayersReady evaluates if both players in the match have toggled their ready status flags.
 func (a *Arena) IsPlayersReady() bool {
 	return a.Players[0].Ready && a.Players[1].Ready
-}
-
-// nothingToPlace reports whether the arena is about to place units while
-// neither player has any in hand, as a prepared scenario arena is.
-func (a *Arena) nothingToPlace() bool {
-	if a.Phase != PlacementPhase {
-		return false
-	}
-	for _, p := range a.Players {
-		if p != nil && p.HasUnitsInHand() {
-			return false
-		}
-	}
-
-	return true
 }
 
 // IsPlayerPlacementDone verifies if a player has exhausted their available units or filled their placement cap.
@@ -874,6 +847,33 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 	}
 
 	return a.validateAbilityTargetMode(caster, ab, targetAt)
+}
+
+// hasDeadUnit reports whether a unit of the player lies dead on the board.
+// The dead leave the queue but stay on the board as corpses.
+func (a *Arena) hasDeadUnit(playerID ds.ID) bool {
+	for _, c := range a.Board.Cells {
+		if c != nil && c.Unit != nil && c.Unit.IsDead && c.Unit.OwnerID == playerID {
+			return true
+		}
+	}
+
+	return false
+}
+
+// nothingToPlace reports whether the arena is about to place units while
+// neither player has any in hand, as a prepared scenario arena is.
+func (a *Arena) nothingToPlace() bool {
+	if a.Phase != PlacementPhase {
+		return false
+	}
+	for _, p := range a.Players {
+		if p != nil && p.HasUnitsInHand() {
+			return false
+		}
+	}
+
+	return true
 }
 
 // validateAbilityTargetMode checks the unit at targetAt against ab's TargetMode rules.

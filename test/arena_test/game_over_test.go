@@ -76,7 +76,10 @@ func TestWinAfterRounds(t *testing.T) {
 				t.Fatal("no unit to act")
 			}
 			_, idx := ar.PlayerByUnitID(u.ID)
-			data, _ := json.Marshal(game.EndTurnPayload{UnitID: u.ID})
+			data, err := json.Marshal(game.EndTurnPayload{UnitID: u.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
 			s.Handle(ar.Players[idx].ID, api.EndTurnAction, data)
 		}
 	}

@@ -143,31 +143,6 @@ func (b *BoardCells) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// inRange returns the cells within rangeN of from that keep accepts, row by
-// row from the top, each row from the left. The order is fixed, not the
-// map's: abilities that walk the cells in turn, like Equalize handing out
-// its leftover HP, must do the same thing every time.
-func (b *BoardCells) inRange(from HexCoord, rangeN int, keep func(*BoardCell) bool) []*BoardCell {
-	var coords []HexCoord
-	for to, cell := range *b {
-		if from.Distance(to) <= rangeN && keep(cell) {
-			coords = append(coords, to)
-		}
-	}
-	slices.SortFunc(coords, func(x, y HexCoord) int {
-		if x.R != y.R {
-			return cmp.Compare(x.R, y.R)
-		}
-		return cmp.Compare(x.Q, y.Q)
-	})
-
-	result := make([]*BoardCell, len(coords))
-	for i, at := range coords {
-		result[i] = (*b)[at]
-	}
-	return result
-}
-
 // InRange queries and returns all board cells located within a specified radius from a source coordinate.
 func (b *BoardCells) InRange(from HexCoord, rangeN int) []*BoardCell {
 	return b.inRange(from, rangeN, func(*BoardCell) bool { return true })
@@ -238,6 +213,31 @@ func (b *BoardCells) Line(from, to HexCoord, size int) []*BoardCell {
 		result = append(result, cell)
 	}
 
+	return result
+}
+
+// inRange returns the cells within rangeN of from that keep accepts, row by
+// row from the top, each row from the left. The order is fixed, not the
+// map's: abilities that walk the cells in turn, like Equalize handing out
+// its leftover HP, must do the same thing every time.
+func (b *BoardCells) inRange(from HexCoord, rangeN int, keep func(*BoardCell) bool) []*BoardCell {
+	var coords []HexCoord
+	for to, cell := range *b {
+		if from.Distance(to) <= rangeN && keep(cell) {
+			coords = append(coords, to)
+		}
+	}
+	slices.SortFunc(coords, func(x, y HexCoord) int {
+		if x.R != y.R {
+			return cmp.Compare(x.R, y.R)
+		}
+		return cmp.Compare(x.Q, y.Q)
+	})
+
+	result := make([]*BoardCell, len(coords))
+	for i, at := range coords {
+		result[i] = (*b)[at]
+	}
 	return result
 }
 

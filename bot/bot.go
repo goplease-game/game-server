@@ -158,7 +158,7 @@ func (b *Bot) reply(a api.Action, msg any) {
 }
 
 // richardAndPerfectFamily lists the collection of stylized persona name patterns applied onto automated mock users.
-// feel free to add your fancy one
+// feel free to add your fancy one.
 var richardAndPerfectFamily = []string{
 	"Richard Go Please",
 	"Richard Never Let You Go",
