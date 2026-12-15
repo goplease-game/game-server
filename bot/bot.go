@@ -9,7 +9,7 @@ import (
 	"math/rand"
 	"time"
 
-	game "github.com/goplease-game/game-server"
+	"github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/api"
 	"github.com/goplease-game/game-server/config"
 	"github.com/goplease-game/game-server/ds"
@@ -158,6 +158,7 @@ func (b *Bot) reply(a api.Action, msg any) {
 }
 
 // richardAndPerfectFamily lists the collection of stylized persona name patterns applied onto automated mock users.
+// feel free to add your fancy one
 var richardAndPerfectFamily = []string{
 	"Richard Go Please",
 	"Richard Never Let You Go",
@@ -212,7 +213,7 @@ var richardAndPerfectFamily = []string{
 	"Richard Critical Failure",
 	"Richard Failed Perception",
 	"Richard Lost His Tadpole",
-	"Richard Tomb Invader",
+	"Richard Tomb Not Raider",
 	"Richard Looking For The Exit",
 	"Richard Cyberpsycho",
 	"Richard Konpeki Survivor",
@@ -222,7 +223,9 @@ var richardAndPerfectFamily = []string{
 	"Richard No Eddies No Cry",
 	"Richard Ripperdoc Wannabe",
 	"Richard Fuss Roo Dad",
-	"Richard Sleepy Leon O",
+	"Richard Smart Leon O",
+	"Richard Can't Wash Dishes", // Sorry, Diana
+	"Richard Lemon The Fruit",
 	"Richard Creeper Hugger",
 	"Richard Punches Trees",
 	"Richard Lost In Mineshaft",

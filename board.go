@@ -1,9 +1,11 @@
 package game
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -141,31 +143,39 @@ func (b *BoardCells) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// InRange queries and returns all board cells located within a specified radius from a source coordinate.
-func (b *BoardCells) InRange(from HexCoord, rangeN int) []*BoardCell {
-	var result []*BoardCell
+// inRange returns the cells within rangeN of from that keep accepts, row by
+// row from the top, each row from the left. The order is fixed, not the
+// map's: abilities that walk the cells in turn, like Equalize handing out
+// its leftover HP, must do the same thing every time.
+func (b *BoardCells) inRange(from HexCoord, rangeN int, keep func(*BoardCell) bool) []*BoardCell {
+	var coords []HexCoord
 	for to, cell := range *b {
-		if from.Distance(to) <= rangeN {
-			result = append(result, cell)
+		if from.Distance(to) <= rangeN && keep(cell) {
+			coords = append(coords, to)
 		}
 	}
+	slices.SortFunc(coords, func(x, y HexCoord) int {
+		if x.R != y.R {
+			return cmp.Compare(x.R, y.R)
+		}
+		return cmp.Compare(x.Q, y.Q)
+	})
 
+	result := make([]*BoardCell, len(coords))
+	for i, at := range coords {
+		result[i] = (*b)[at]
+	}
 	return result
+}
+
+// InRange queries and returns all board cells located within a specified radius from a source coordinate.
+func (b *BoardCells) InRange(from HexCoord, rangeN int) []*BoardCell {
+	return b.inRange(from, rangeN, func(*BoardCell) bool { return true })
 }
 
 // InRangeHavingUnit queries and returns cells within a specified radius that currently contain a unit.
 func (b *BoardCells) InRangeHavingUnit(from HexCoord, rangeN int) []*BoardCell {
-	var result []*BoardCell
-	for to, cell := range *b {
-		if cell.Unit == nil {
-			continue
-		}
-		if from.Distance(to) <= rangeN {
-			result = append(result, cell)
-		}
-	}
-
-	return result
+	return b.inRange(from, rangeN, func(c *BoardCell) bool { return c.Unit != nil })
 }
 
 // IsUnitInRange checks whether a specific unit instance is located within a given hex range.
@@ -186,20 +196,7 @@ func (b *BoardCells) IsUnitInRange(from HexCoord, rangeN int, unitID ds.ID) bool
 
 // InRangeHavingUnitAbility filters and returns nearby cells holding a unit with the specified ability unlocked.
 func (b *BoardCells) InRangeHavingUnitAbility(from HexCoord, rangeN int, abID ability.ID) []*BoardCell {
-	var result []*BoardCell
-	for to, cell := range *b {
-		if cell.Unit == nil {
-			continue
-		}
-		if !cell.Unit.HasAbility(abID) {
-			continue
-		}
-		if from.Distance(to) <= rangeN {
-			result = append(result, cell)
-		}
-	}
-
-	return result
+	return b.inRange(from, rangeN, func(c *BoardCell) bool { return c.Unit != nil && c.Unit.HasAbility(abID) })
 }
 
 // Line returns cells along a ray from the source hex directly in the direction of targetPos, up to radius steps.

@@ -570,6 +570,14 @@ func (s *Session) runPlacementPhase() {
 // startNewRound resets per-round state and begins the next round.
 func (s *Session) startNewRound() {
 	ar := s.Arena
+	// The last round to hold out for is over: the game ends on that round.
+	if ar.WinAfterRounds > 0 && ar.CurrentRound >= ar.WinAfterRounds {
+		ar.heldOut = true
+		if s.checkAndHandleGameOver() {
+			return
+		}
+	}
+
 	ar.CurrentRound++
 	ar.Phase = PlayPhase
 

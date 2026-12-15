@@ -126,6 +126,12 @@ type Arena struct {
 	// goals like "every hero must survive".
 	LoseOnFirstDeath bool
 
+	// WinAfterRounds, when above zero, makes the first player win once that
+	// many rounds are over with the game still on. Puzzle scenarios use it
+	// for goals like "hold out for 5 rounds".
+	WinAfterRounds int
+	heldOut        bool // the rounds of WinAfterRounds are over
+
 	// DisablePhantomAP grants no Phantom AP to either player, however uneven
 	// the unit counts. Puzzle scenarios use it to keep a fight outnumbered.
 	DisablePhantomAP bool
@@ -178,9 +184,13 @@ func (a *Arena) FinalizeStats(now time.Time) {
 
 // CheckGameOver returns the loser's array index if one side has no living units left, or -1 if the game continues.
 // With LoseOnFirstDeath the first player loses once any of their units is dead.
+// With WinAfterRounds the second player loses once that many rounds are over.
 func (a *Arena) CheckGameOver() int {
 	if a.LoseOnFirstDeath && a.hasDeadUnit(a.Players[0].ID) {
 		return 0
+	}
+	if a.heldOut {
+		return 1
 	}
 
 	for i, p := range a.Players {
