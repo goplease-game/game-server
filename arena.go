@@ -140,6 +140,9 @@ type Arena struct {
 	// towards the ladder.
 	Friendly bool
 
+	// Endless, when set, makes the match an endless run: see EnableEndless.
+	Endless *Endless
+
 	Stats *Stats
 
 	// fielded holds each player's units as they entered the match, keyed by
@@ -185,6 +188,7 @@ func (a *Arena) FinalizeStats(now time.Time) {
 // CheckGameOver returns the loser's array index if one side has no living units left, or -1 if the game continues.
 // With LoseOnFirstDeath the first player loses once any of their units is dead.
 // With WinAfterRounds the second player loses once that many rounds are over.
+// In an endless run only the first player can lose.
 func (a *Arena) CheckGameOver() int {
 	if a.LoseOnFirstDeath && a.hasDeadUnit(a.Players[0].ID) {
 		return 0
@@ -194,6 +198,11 @@ func (a *Arena) CheckGameOver() int {
 	}
 
 	for i, p := range a.Players {
+		// The enemy of an endless run never runs out: the dead come back.
+		if a.Endless != nil && i == 1 {
+			continue
+		}
+
 		hasAlive := false
 		for _, u := range a.UnitsQueue {
 			if u.OwnerID == p.ID && !u.IsDead {
@@ -983,6 +992,7 @@ func (a *Arena) removeCorpse(corpse *Unit) (state ApplyStates) {
 	if c := a.Board.Cells[corpse.PosVal()]; c != nil && c.Unit == corpse {
 		c.Unit = nil
 	}
+	a.endlessCorpseGone(corpse)
 	state.ToAll(ApplyState{RemoveCorpse: true, ToUnitID: corpse.ID})
 
 	return
@@ -1020,6 +1030,7 @@ func (a *Arena) takeHP(source, target *Unit, val int) (state ApplyStates) {
 				a.Stats.RecordKill(a.CurrentRound, source.ID, target.ID, source.Name, target.Name, source.OwnerID, target.OwnerID)
 			}
 			a.RemoveUnitFromQueue(target.ID)
+			a.endlessUnitKilled(target)
 			target.CurrentHP = CorpseHP
 			target.CurrentShield = 0
 			state.ToAll(ApplyState{IsDead: true, SetHP: new(target.CurrentHP), ToUnitID: target.ID})
