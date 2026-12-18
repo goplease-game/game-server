@@ -19,11 +19,23 @@ const (
 	PlayerTypeBot   PlayerType = "bot"
 )
 
+// Mode is the kind of match, as the content server ranks each on its own.
+type Mode string
+
+// Modes understood by the content server.
+const (
+	// ModeVersus is a match between two players, one of whom may be a bot.
+	ModeVersus Mode = "versus"
+	// ModeEndless is an endless run against the bot's ever-returning enemies.
+	ModeEndless Mode = "endless"
+)
+
 // MatchReport is the body of POST /api/gs/matches/ on the content server.
 type MatchReport struct {
 	// ID is the arena ID. The content server uses it as an idempotency key,
 	// so the same report can be sent again after a failure.
 	ID                ds.ID          `json:"id"`
+	Mode              Mode           `json:"mode"`
 	Ranked            bool           `json:"ranked"`
 	EndReason         game.EndReason `json:"end_reason"`
 	Rounds            int            `json:"rounds"`
@@ -52,6 +64,7 @@ type PlayerResult struct {
 func NewMatchReport(a *game.Arena, res game.Result) MatchReport {
 	r := MatchReport{
 		ID:                a.ID,
+		Mode:              ModeVersus,
 		Ranked:            isRanked(a),
 		EndReason:         res.Reason,
 		Rounds:            a.Stats.RoundNumber,
@@ -78,13 +91,30 @@ func NewMatchReport(a *game.Arena, res game.Result) MatchReport {
 		})
 	}
 
+	if a.Endless != nil {
+		endlessScores(&r, a)
+	}
+
 	return r
+}
+
+// endlessScores marks the report as an endless run: the heroes' player
+// scores the run's score, and the enemies' bot none.
+func endlessScores(r *MatchReport, a *game.Arena) {
+	r.Mode = ModeEndless
+	st := a.EndlessState()
+	for i := range r.Players {
+		r.Players[i].Score = 0
+		if i == 0 && st != nil {
+			r.Players[i].Score = st.Score
+		}
+	}
 }
 
 // isRanked reports whether the match counts towards the ladder:
 // a matchmaking game between two registered users.
 func isRanked(a *game.Arena) bool {
-	if a.Friendly {
+	if a.Friendly || a.Endless != nil {
 		return false
 	}
 

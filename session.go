@@ -182,6 +182,11 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 	// bots never send activity, they just act.
 	s.noteActivity(playerID)
 
+	if s.endlessHolds(action) {
+		s.sendErr(playerID, ErrUpgradesPending.Error())
+		return
+	}
+
 	switch action {
 	case api.ActivityAction:
 		// noted above
@@ -197,10 +202,13 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 		s.handleUseAbility(playerID, data)
 	case api.SurrenderAction:
 		s.handleSurrender(playerID)
+	case api.EndlessUpgradeAction:
+		s.handleEndlessUpgrade(playerID, data)
 	default:
 		s.sendErr(playerID, "unknown action: "+string(action))
 	}
 
+	s.flushEndlessState()
 	s.flushGameLog()
 }
 
@@ -606,7 +614,11 @@ func (s *Session) startNewRound() {
 	s.broadcast(api.OutMessage{Action: api.NewRound})
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.ResetRoundCooldowns())
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.DecayCorpses())
+	s.spawnEndlessEnemies() // after the decay: a corpse gone with it lets its enemy back
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.RecalculatePhantomAP())
+	if s.holdForEndlessUpgrades() {
+		return // the round goes on once the player has spent the points
+	}
 	s.advanceGameLoop()
 }
 
@@ -846,7 +858,13 @@ func (s *Session) newGamePayload(myIndex int) NewGamePayload {
 		activeUnitID = arena.ActiveUnitID
 	}
 
+	var endless *EndlessState
+	if myIndex == 0 {
+		endless = arena.EndlessState()
+	}
+
 	return NewGamePayload{
+		Endless:                    endless,
 		TurnTimeSeconds:            turnTime,
 		MaxPhantomAPPerUnitPerTurn: MaxPhantomAPPerUnitPerTurn,
 		ArenaID:                    arena.ID,

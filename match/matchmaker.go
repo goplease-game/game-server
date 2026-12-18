@@ -235,6 +235,26 @@ func (mm *Matchmaker) CancelFriendRoom(playerID ds.ID) {
 	})
 }
 
+// ErrAlreadyPlaying is returned when a player who is in a match asks for another.
+var ErrAlreadyPlaying = errors.New("already in a match")
+
+// StartEndless starts an endless run for the player against a bot of their
+// own, with no wait in the queue. It blocks while the bot connects.
+func (mm *Matchmaker) StartEndless(playerID ds.ID, cb Callback) error {
+	if mm.ArenaByPlayerID(playerID) != nil {
+		return ErrAlreadyPlaying
+	}
+
+	botID, err := bot.New().Connect()
+	if err != nil {
+		return fmt.Errorf("spawn endless bot: %w", err)
+	}
+
+	mm.startEndless(playerID, botID, cb)
+
+	return nil
+}
+
 // watchQueue periodically checks for players who have been waiting too long and pairs them with a bot.
 func (mm *Matchmaker) watchQueue() {
 	ticker := time.NewTicker(500 * time.Millisecond)
@@ -282,6 +302,22 @@ func (mm *Matchmaker) promoteStaleEntries() {
 
 		mm.Enqueue(botID, true, mm.notify)
 	}
+}
+
+// startEndless builds the endless arena: the player's heroes first, the
+// bot's enemies second, and hands it to both.
+func (mm *Matchmaker) startEndless(playerID, botID ds.ID, cb Callback) *game.Arena {
+	p1 := mm.newPlayer(playerID, mm.nameFor(false), 0, false)
+	p2 := mm.newPlayer(botID, mm.nameFor(true), 1, true)
+	arena := mm.createArena(p1, p2)
+	arena.EnableEndless()
+
+	log.Printf("[match] endless run for %s against bot %s in arena %s", playerID, botID, arena.ID)
+
+	go cb(arena, 0)
+	go mm.notify(arena, 1)
+
+	return arena
 }
 
 // createArena creates a new arena, registering it and both players in the lookup maps.
