@@ -353,6 +353,7 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 		return
 	}
 	if u.OwnerID != playerID {
+		err = ErrNotYourTurn
 		return
 	}
 

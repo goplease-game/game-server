@@ -344,24 +344,25 @@ func (s *Session) handleEndTurn(playerID ds.ID, data json.RawMessage) {
 		return
 	}
 
-	s.cancelTimer(s.Arena.ID)
-
 	u := s.Arena.unitByID(s.Arena.ActiveUnitID)
 	if u == nil {
 		err := ErrNoActingUnit
 		s.sendErr(playerID, err.Error())
 		return
 	}
-	s.Log.LogAction(LogAction{
-		Kind:  LogActionEndTurn,
-		Actor: u,
-	})
 
+	// A refused request leaves the turn as it is, its timer included.
 	states, err := s.Arena.EndTurn(playerID)
 	if err != nil {
 		s.sendErr(playerID, err.Error())
 		return
 	}
+
+	s.cancelTimer(s.Arena.ID)
+	s.Log.LogAction(LogAction{
+		Kind:  LogActionEndTurn,
+		Actor: u,
+	})
 
 	s.broadcastStates(playerID, states)
 
