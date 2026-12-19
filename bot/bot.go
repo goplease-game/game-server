@@ -9,7 +9,7 @@ import (
 	"math/rand"
 	"time"
 
-	game "github.com/goplease-game/game-server"
+	"github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/api"
 	"github.com/goplease-game/game-server/config"
 	"github.com/goplease-game/game-server/ds"
@@ -20,7 +20,10 @@ var (
 	ErrBotNoConnectedMessage = errors.New("bot: no connected message")
 )
 
-// replyDelay sets the artificial pause duration before a bot transmits its reaction to simulate human pacing.
+// replyDelay is the pause before each of the bot's own actions (placing a
+// unit, starting a turn, moving, using an ability), so the player can follow
+// them. Other messages are handled at once: a pause on each of them piled up
+// into seconds of waiting before the bot's turn.
 const replyDelay = 500 * time.Millisecond
 
 // Bot represents an automated agent instance that connects to the game server and acts as an opponent.
@@ -103,8 +106,6 @@ func PlayerName() string {
 
 // handle intercepts structural server frames and channels them over into automated strategic routine updates.
 func (b *Bot) handle(msg api.InMessage) {
-	time.Sleep(replyDelay)
-
 	switch msg.Action {
 	case api.ErrorAction:
 		log.Printf("[bot] server error: %s", msg.Data)
@@ -126,7 +127,6 @@ func (b *Bot) handle(msg api.InMessage) {
 		b.handlePlayUnit(msg.Data)
 
 	case api.WaitingForOpponent:
-		log.Println("[bot] waiting for opponent...")
 		// nothing to do
 
 	case api.UnitPlacedAction:
@@ -154,11 +154,11 @@ func (b *Bot) handle(msg api.InMessage) {
 
 // reply encapsulates formatting behaviors around shipping action tokens out toward the server pipe.
 func (b *Bot) reply(a api.Action, msg any) {
-	fmt.Printf("[BOT REPLY] %s: %v\n", a, msg)
 	b.t.send(a, msg)
 }
 
 // richardAndPerfectFamily lists the collection of stylized persona name patterns applied onto automated mock users.
+// feel free to add your fancy one.
 var richardAndPerfectFamily = []string{
 	"Richard Go Please",
 	"Richard Never Let You Go",
@@ -213,7 +213,7 @@ var richardAndPerfectFamily = []string{
 	"Richard Critical Failure",
 	"Richard Failed Perception",
 	"Richard Lost His Tadpole",
-	"Richard Tomb Invader",
+	"Richard Tomb Not Raider",
 	"Richard Looking For The Exit",
 	"Richard Cyberpsycho",
 	"Richard Konpeki Survivor",
@@ -223,7 +223,9 @@ var richardAndPerfectFamily = []string{
 	"Richard No Eddies No Cry",
 	"Richard Ripperdoc Wannabe",
 	"Richard Fuss Roo Dad",
-	"Richard Sleepy Leon O",
+	"Richard Smart Leon O",
+	"Richard Can't Wash Dishes", // Sorry, Diana
+	"Richard Lemon The Fruit",
 	"Richard Creeper Hugger",
 	"Richard Punches Trees",
 	"Richard Lost In Mineshaft",

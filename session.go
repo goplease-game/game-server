@@ -98,7 +98,10 @@ func NewSessionFromSnapshot(arena *Arena) *Session {
 	if arena.UnitsPerPlacementPhase == 0 {
 		arena.UnitsPerPlacementPhase = UnitsPerPlacementPhase
 	}
-	if arena.CurrentRound == 0 {
+	// An arena with every unit already on the board has no placement round:
+	// it stays at round 0 until the session starts, and its first round, a
+	// play round, is round 1.
+	if arena.CurrentRound == 0 && !arena.nothingToPlace() {
 		arena.CurrentRound = 1
 	}
 
@@ -179,6 +182,11 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 	// bots never send activity, they just act.
 	s.noteActivity(playerID)
 
+	if s.endlessHolds(action) {
+		s.sendErr(playerID, ErrUpgradesPending.Error())
+		return
+	}
+
 	switch action {
 	case api.ActivityAction:
 		// noted above
@@ -194,10 +202,13 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 		s.handleUseAbility(playerID, data)
 	case api.SurrenderAction:
 		s.handleSurrender(playerID)
+	case api.EndlessUpgradeAction:
+		s.handleEndlessUpgrade(playerID, data)
 	default:
 		s.sendErr(playerID, "unknown action: "+string(action))
 	}
 
+	s.flushEndlessState()
 	s.flushGameLog()
 }
 
@@ -245,7 +256,9 @@ func (s *Session) handleReadyToPlay(playerID ds.ID) {
 		s.Log.LogSystem(`%s connected`, playerTag(p))
 	}
 	s.Log.LogSystem("Game started.")
-	s.Log.LogSystem(roundTag(s.Arena.CurrentRound))
+	if s.Arena.CurrentRound > 0 { // else the first round starts at once and logs itself
+		s.Log.LogSystem(roundTag(s.Arena.CurrentRound))
+	}
 
 	s.advanceGameLoop()
 }
@@ -501,7 +514,6 @@ func (s *Session) advancePlayPhase() {
 	})
 
 	owner, ownerIdx := s.Arena.PlayerByUnitID(activeUnit.ID)
-	log.Printf("[session] active unit %s owner: %v", activeUnit.ID, owner)
 	if owner == nil {
 		log.Printf("[session] owner is nil, returning")
 		return
@@ -567,6 +579,14 @@ func (s *Session) runPlacementPhase() {
 // startNewRound resets per-round state and begins the next round.
 func (s *Session) startNewRound() {
 	ar := s.Arena
+	// The last round to hold out for is over: the game ends on that round.
+	if ar.WinAfterRounds > 0 && ar.CurrentRound >= ar.WinAfterRounds {
+		ar.heldOut = true
+		if s.checkAndHandleGameOver() {
+			return
+		}
+	}
+
 	ar.CurrentRound++
 	ar.Phase = PlayPhase
 
@@ -589,18 +609,29 @@ func (s *Session) startNewRound() {
 
 	ar.Players[0].UnitsPlacedThisRound = 0
 	ar.Players[1].UnitsPlacedThisRound = 0
+	ar.Players[0].PhantomAPSpent = 0
+	ar.Players[1].PhantomAPSpent = 0
 
 	s.broadcast(api.OutMessage{Action: api.NewRound})
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.ResetRoundCooldowns())
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.DecayCorpses())
+	s.spawnEndlessEnemies() // after the decay: a corpse gone with it lets its enemy back
 	s.broadcastStates(ar.Players[ar.ActivePlayer].ID, ar.RecalculatePhantomAP())
+	if s.holdForEndlessUpgrades() {
+		return // the round goes on once the player has spent the points
+	}
 	s.advanceGameLoop()
 }
 
 // checkAndHandleGameOver checks for a winner and sends game-over events.
+// A game already over stays over and is not announced again: the bot still
+// ends the turn of the unit whose ability decided the game.
 func (s *Session) checkAndHandleGameOver() bool {
 	if s.Arena.DisableGameOver {
 		return false
+	}
+	if s.Arena.Phase == GameOverPhase {
+		return true
 	}
 
 	loserIdx := s.Arena.CheckGameOver()
@@ -632,7 +663,6 @@ func (s *Session) send(playerID ds.ID, msg api.OutMessage) {
 		return
 	}
 
-	log.Printf("[session] send to %s: %s\n", playerID, msg.Action)
 	if playerID == s.Arena.Players[0].ID {
 		s.P1Events <- msg
 	} else {
@@ -829,7 +859,13 @@ func (s *Session) newGamePayload(myIndex int) NewGamePayload {
 		activeUnitID = arena.ActiveUnitID
 	}
 
+	var endless *EndlessState
+	if myIndex == 0 {
+		endless = arena.EndlessState()
+	}
+
 	return NewGamePayload{
+		Endless:                    endless,
 		TurnTimeSeconds:            turnTime,
 		MaxPhantomAPPerUnitPerTurn: MaxPhantomAPPerUnitPerTurn,
 		ArenaID:                    arena.ID,

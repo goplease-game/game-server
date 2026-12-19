@@ -447,7 +447,7 @@ var abilities = map[ID]Ability{
 		Type:        Skill,
 		IsPassive:   true,
 		Name:        "Bodyguard",
-		Description: "Allies that start their turn next to this unit don't lose Shield at the end of that turn.",
+		Description: "Allies that end their turn next to this unit don't lose Shield.",
 		Range:       1,
 	},
 	SteadyAim: {

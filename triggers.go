@@ -25,7 +25,6 @@ func init() {
 		},
 		onTurnStart: []onTurnStartHandler{
 			useFocusFieldAbility,
-			useBodyguardAbility,
 			recalculateFrenzyAbility,
 			handleOnTurnStartStatuses,
 			handleImpatience,
@@ -328,7 +327,8 @@ func useBottomlessVialAbility(a *Arena, _, target *Unit) (st ApplyStates) {
 
 // handleImpatience checks round thresholds to forcefully inflict an Impatience debuff if the game stalls too long.
 func handleImpatience(a *Arena, unit *Unit) (state ApplyStates) {
-	if a.CurrentRound < ApplyImpatienceStatusAfterRound {
+	// An endless run is meant to go long: its enemies grow by other means.
+	if a.Endless != nil || a.CurrentRound < ApplyImpatienceStatusAfterRound {
 		return
 	}
 

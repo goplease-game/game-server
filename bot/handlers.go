@@ -63,6 +63,8 @@ func (b *Bot) handleOpponentUnitPlaced(data json.RawMessage) {
 }
 
 func (b *Bot) handlePlaceUnit() {
+	time.Sleep(replyDelay)
+
 	unit := b.pickRandomUnitFromHand()
 	if unit == nil {
 		log.Println("[bot] handlePlaceUnit: no units in hand")
@@ -91,6 +93,7 @@ func (b *Bot) handlePlayUnit(data json.RawMessage) {
 		return
 	}
 	b.playingUnitID = load.UnitID
+	time.Sleep(replyDelay)
 
 	u := b.unitByID(load.UnitID)
 	if u == nil {

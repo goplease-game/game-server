@@ -4,6 +4,7 @@ package ws
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"sync"
 
 	game "github.com/goplease-game/game-server"
@@ -105,6 +106,9 @@ func (gs *GameServer) onMessage(c *Client, msg api.InMessage) {
 	case api.NewGameAction:
 		gs.prepareNewGame(c)
 
+	case api.NewEndlessGameAction:
+		gs.prepareEndlessGame(c)
+
 	case api.CancelMatchAction:
 		gs.matchmaker.Cancel(c.PlayerID)
 		c.Send(api.OutMessage{Action: api.MatchCancelledAction})
@@ -135,6 +139,19 @@ func (gs *GameServer) onMessage(c *Client, msg api.InMessage) {
 func (gs *GameServer) prepareNewGame(c *Client) {
 	gs.matchmaker.Enqueue(c.PlayerID, false, gs.notifyMatchFound)
 	c.Send(api.OutMessage{Action: api.SearchingOppAction})
+}
+
+// prepareEndlessGame starts an endless run for the client against a bot.
+// The bot connects like any player, so the run starts in the background.
+func (gs *GameServer) prepareEndlessGame(c *Client) {
+	c.Send(api.OutMessage{Action: api.SearchingOppAction})
+
+	go func() {
+		if err := gs.matchmaker.StartEndless(c.PlayerID, gs.notifyMatchFound); err != nil {
+			log.Printf("[ws] endless run for %s: %v", c.PlayerID, err)
+			c.Send(errMsg("could not start the endless run"))
+		}
+	}()
 }
 
 // notifyMatchFound is the matchmaker callback — creates a Session and wires both players.

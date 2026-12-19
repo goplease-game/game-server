@@ -105,8 +105,17 @@ func (b *Bot) provoker(u *game.Unit) *game.Unit {
 		return nil
 	}
 
-	id, ok := st.Meta["provoker"].(ds.ID)
-	if !ok {
+	var id ds.ID
+	switch v := st.Meta["provoker"].(type) {
+	case ds.ID:
+		id = v
+	case string: // the status came over JSON, so the ID is a string
+		parsed, err := ds.ParseID(v)
+		if err != nil {
+			return nil
+		}
+		id = parsed
+	default:
 		return nil
 	}
 

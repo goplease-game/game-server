@@ -260,11 +260,44 @@ func TestBodyguardKeepsNeighbourShield(t *testing.T) {
 		t.Errorf("the bodyguard guarded itself: shield %d, want 3", guard.CurrentShield)
 	}
 
-	// The guard holds only for the turn the ally started next to it.
+	// Away from the bodyguard the shield decays again.
 	game.OnTurnStart(ar, far)
 	endTurn(t, ar, far)
 	if far.CurrentShield != 2 {
 		t.Errorf("unguarded ally shield after two turns = %d, want 2", far.CurrentShield)
+	}
+}
+
+// What counts is where the ally ends its turn: walking up to the bodyguard
+// keeps the shield that very turn, walking away loses it.
+func TestBodyguardGuardsWhereTheTurnEnds(t *testing.T) {
+	ar, p1, _ := setupGame(t)
+
+	guard := put(t, ar, p1.ID, BasID, 0, 0)
+	give(guard, ability.Bodyguard)
+	comer := put(t, ar, p1.ID, GritID, 0, 3)
+	leaver := put(t, ar, p1.ID, FletchID, 1, 0)
+
+	for _, c := range []struct {
+		u          *game.Unit
+		to         game.HexCoord
+		wantShield int
+	}{
+		{comer, game.HexCoord{Q: 0, R: 1}, 4},
+		{leaver, game.HexCoord{Q: 2, R: 0}, 3},
+	} {
+		c.u.CurrentShield = 4
+		activate(ar, c.u)
+		game.OnTurnStart(ar, c.u)
+		c.u.CurrentMP = 3
+		if _, err := ar.MoveUnit(c.u.ID, c.to, c.u.OwnerID); err != nil {
+			t.Fatalf("%s moves to %v: %v", c.u.Name, c.to, err)
+		}
+		endTurn(t, ar, c.u)
+
+		if c.u.CurrentShield != c.wantShield {
+			t.Errorf("%s ended its turn at %v: shield %d, want %d", c.u.Name, c.to, c.u.CurrentShield, c.wantShield)
+		}
 	}
 }
 

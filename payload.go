@@ -26,6 +26,8 @@ type NewGamePayload struct {
 	// OpponentIsBot is set when the opponent is computer-controlled, so the
 	// client can mark the bot as one.
 	OpponentIsBot bool `json:"opponent_is_bot,omitempty"`
+	// Endless is set, for the player, when the match is an endless run.
+	Endless *EndlessState `json:"endless,omitempty"`
 }
 
 // RejoinMatchPayload is sent by a client to get back into a match it lost
