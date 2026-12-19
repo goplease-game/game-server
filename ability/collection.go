@@ -200,7 +200,7 @@ var abilities = map[ID]Ability{
 		TargetMode:     TargetEnemies,
 		Activation:     SelectEnemy,
 		TargetsCorpses: true,
-		DamageHint:     "2/4",
+		DamageHint:     "2/3",
 		Effect:         Effect{DealDamage: 2, DealAltDamage: 3, ApplyStatus: status.Stunned},
 	},
 	Frenzy: {
