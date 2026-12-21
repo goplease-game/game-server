@@ -57,6 +57,19 @@ type PlayerResult struct {
 	ClientVersion string `json:"client_version"`
 	// Party is the party the player fielded, nil if the arena has none.
 	Party *party.MatchSnapshot `json:"party,omitempty"`
+	// Endless is how the player's endless run went, nil for the enemies'
+	// bot and for other matches.
+	Endless *EndlessStats `json:"endless,omitempty"`
+}
+
+// EndlessStats is how an endless run went, as the player sees it when the
+// run ends.
+type EndlessStats struct {
+	Kills         int `json:"kills"`
+	DamageDealt   int `json:"damage_dealt"`
+	DamageTaken   int `json:"damage_taken"`
+	ShieldApplied int `json:"shield_applied"`
+	HealingDone   int `json:"healing_done"`
 }
 
 // NewMatchReport builds a report from a finished arena.
@@ -99,7 +112,7 @@ func NewMatchReport(a *game.Arena, res game.Result) MatchReport {
 }
 
 // endlessScores marks the report as an endless run: the heroes' player
-// scores the run's score, and the enemies' bot none.
+// gets the run's score and stats, and the enemies' bot none.
 func endlessScores(r *MatchReport, a *game.Arena) {
 	r.Mode = ModeEndless
 	st := a.EndlessState()
@@ -107,6 +120,13 @@ func endlessScores(r *MatchReport, a *game.Arena) {
 		r.Players[i].Score = 0
 		if i == 0 && st != nil {
 			r.Players[i].Score = st.Score
+			r.Players[i].Endless = &EndlessStats{
+				Kills:         st.Kills,
+				DamageDealt:   st.DamageDealt,
+				DamageTaken:   st.DamageTaken,
+				ShieldApplied: st.ShieldApplied,
+				HealingDone:   st.HealingDone,
+			}
 		}
 	}
 }
