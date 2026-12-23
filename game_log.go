@@ -39,6 +39,7 @@ const (
 	LogActionPlace     LogActionKind = "place"
 	LogActionMove      LogActionKind = "move"
 	LogActionAbility   LogActionKind = "ability"
+	LogActionItem      LogActionKind = "item"
 	LogActionStartTurn LogActionKind = "start_turn"
 	LogActionEndTurn   LogActionKind = "end_turn"
 	LogActionSurrender LogActionKind = "surrender"
@@ -53,6 +54,7 @@ type LogAction struct {
 	AbilityID ability.ID // non-empty only for LogActionAbility
 	Coord     *HexCoord  // nil for instant abilities, end_turn, surrender
 	Target    *Unit
+	Item      *Item // non-nil only for LogActionItem
 }
 
 // Render returns a tagged string for the message log.
@@ -82,6 +84,8 @@ func (a LogAction) Render() string {
 			return fmt.Sprintf("%s used %s at %s", actorTag, ab, a.Coord)
 		}
 		return fmt.Sprintf("%s used %s", actorTag, ab)
+	case LogActionItem:
+		return fmt.Sprintf("%s used <ability>%s</ability>", actorTag, a.Item.Name)
 	case LogActionStartTurn:
 		return actorTag + " acting..."
 	case LogActionEndTurn:

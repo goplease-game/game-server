@@ -1,6 +1,8 @@
 package bot
 
 import (
+	"math"
+
 	"github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ability"
 )
@@ -158,7 +160,7 @@ func (b *Bot) findFreeCellAdjacentTo(u *game.Unit, target *game.Unit, stepRange 
 		if c == nil || c.Unit != nil {
 			continue
 		}
-		if u.PosVal().Distance(pos) <= stepRange {
+		if b.canAim(u.PosVal(), pos, stepRange) {
 			return pos, true
 		}
 	}
@@ -270,10 +272,38 @@ func (b *Bot) adjacentPosition(u *game.Unit, target *game.Unit) (game.HexCoord, 
 	return best, bestDist >= 0
 }
 
-// canReachFrom reports whether a unit standing at fromPos could reach
-// the target given abilityRange (ignores movement — assumes unit is already at fromPos).
-func canReachFrom(from game.HexCoord, target *game.Unit, abilityRange int) bool {
-	return from.Distance(target.PosVal()) <= abilityRange
+// canAim reports whether a unit standing at from can aim an ability at to: it
+// is within the ability's range and no wall stands between them.
+func (b *Bot) canAim(from, to game.HexCoord, abilityRange int) bool {
+	return from.Distance(to) <= abilityRange && b.state.board.Walls.ClearSight(from, to)
+}
+
+// distancesTo returns how far cells are from to. Where there are walls it is
+// the way round them, past whoever stands on it: the straight distance would
+// have a unit stop behind the wall its target is on the other side of.
+func (b *Bot) distancesTo(to game.HexCoord) func(game.HexCoord) int {
+	board := b.state.board
+	if len(board.Walls) == 0 {
+		return to.Distance
+	}
+
+	steps := map[game.HexCoord]int{to: 0}
+	for queue := []game.HexCoord{to}; len(queue) > 0; queue = queue[1:] {
+		for _, n := range queue[0].Neighbors() {
+			if _, seen := steps[n]; !seen && board.CellExists(n) {
+				steps[n] = steps[queue[0]] + 1
+				queue = append(queue, n)
+			}
+		}
+	}
+
+	return func(c game.HexCoord) int {
+		if d, ok := steps[c]; ok {
+			return d
+		}
+
+		return math.MaxInt
+	}
 }
 
 // simulateMoveTowards moves unit `u` along a valid path toward `targetPos`.
@@ -286,7 +316,8 @@ func (b *Bot) simulateMoveTowards(u *game.Unit, targetPos game.HexCoord) *simAct
 	}
 
 	bestPos := u.PosVal()
-	bestDist := u.PosVal().Distance(targetPos)
+	distance := b.distancesTo(targetPos)
+	bestDist := distance(bestPos)
 
 	for _, coord := range reachable {
 		// Never path through or end a turn on an occupied cell.
@@ -294,7 +325,7 @@ func (b *Bot) simulateMoveTowards(u *game.Unit, targetPos game.HexCoord) *simAct
 			continue
 		}
 
-		d := coord.Distance(targetPos)
+		d := distance(coord)
 		if d < bestDist {
 			bestDist = d
 			bestPos = coord
@@ -313,13 +344,15 @@ func (b *Bot) simulateMoveTowards(u *game.Unit, targetPos game.HexCoord) *simAct
 	}
 }
 
+// alliesInRange returns u's living allies, u included, that u can aim an
+// ability of the given range at.
 func (b *Bot) alliesInRange(u *game.Unit, radius int) []*game.Unit {
 	units := []*game.Unit{}
 
 	cells := b.state.board.Cells.InRange(u.PosVal(), radius)
 
 	for _, c := range cells {
-		if c.Unit != nil && !c.Unit.IsDead && c.Unit.IsAlly(u) {
+		if c.Unit != nil && !c.Unit.IsDead && c.Unit.IsAlly(u) && b.canAim(u.PosVal(), c.Coord, radius) {
 			units = append(units, c.Unit)
 		}
 	}

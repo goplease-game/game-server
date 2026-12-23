@@ -98,6 +98,7 @@ func (r *TriggerRegistry) DamageDealt(a *Arena, from, to *Unit) (st ApplyStates)
 // TurnStarted resets round-specific variables and triggers all registered start-of-turn event handlers.
 func (r *TriggerRegistry) TurnStarted(a *Arena, u *Unit) (state ApplyStates) {
 	u.PhantomAPUsedThisTurn = 0
+	u.ItemUsedThisTurn = false
 	u.movedThisTurn = false
 	u.CurrentMP = u.BaseMP
 
@@ -120,21 +121,22 @@ func OnTurnStart(a *Arena, u *Unit) (sts ApplyStates) {
 
 // useUndyingWillAbility processes the passive cheat-death mechanic for tanks, restoring 1 HP and applying a shield.
 func useUndyingWillAbility(_ *Arena, u *Unit) (state ApplyStates) {
-	id := ability.UndyingWill
-	ab := ability.ByID(id)
-	if !u.HasAbility(id) {
+	ab, ok := u.Passive(ability.UndyingWill)
+	if !ok {
 		return
 	}
+	id := ab.ID
 
 	if !u.AbilityReady(id) {
 		return
 	}
 
-	u.CurrentHP = ab.Effect.HealHP
+	u.CurrentHP = min(ab.Effect.HealHP, u.BaseHP)
 	u.CurrentShield = ab.Effect.AddShield
 	u.IsDead = false
 
 	u.SetCooldown(id, ab.Cooldown)
+	u.noteUse(id)
 
 	state.ToAll(
 		ApplyState{UseAbility: new(UseAbilityPayload{UnitID: u.ID, AbilityID: id}), ToUnitID: u.ID},
@@ -149,11 +151,9 @@ func useUndyingWillAbility(_ *Arena, u *Unit) (state ApplyStates) {
 
 // recalculateFrenzyAbility updates the Frenzy status condition on all units depending on the current proximity of enemies.
 func recalculateFrenzyAbility(a *Arena, _ *Unit) (state ApplyStates) {
-	id := ability.Frenzy
-	ab := ability.ByID(id)
-
 	for _, u := range a.UnitsQueue {
-		if !u.HasAbility(id) {
+		ab, ok := u.Passive(ability.Frenzy)
+		if !ok {
 			continue
 		}
 
@@ -168,8 +168,9 @@ func recalculateFrenzyAbility(a *Arena, _ *Unit) (state ApplyStates) {
 
 		// Add
 		if enemies >= 2 && !isFrenzied {
+			u.noteUse(ab.ID)
 			state.With(
-				ApplyStatusToUnit(a, ab.Effect.ApplyStatus, u, u),
+				applyAbilityStatus(a, ab, u, u),
 			)
 		}
 	}
@@ -183,11 +184,9 @@ func useCoverFireAbility(a *Arena, source, target *Unit) (st ApplyStates) {
 		return
 	}
 
-	id := ability.CoverFire
-	ab := ability.ByID(id)
-
-	unitsWithCoverFire := a.EnemiesInRangeHavingAbility(source, ab.Range, id)
-	for _, u := range unitsWithCoverFire {
+	for _, u := range a.EnemiesReachingWith(source, ability.CoverFire) {
+		ab, _ := u.Passive(ability.CoverFire)
+		id := ab.ID
 		if !u.CanReact() || !u.AbilityReady(id) {
 			continue
 		}
@@ -197,6 +196,7 @@ func useCoverFireAbility(a *Arena, source, target *Unit) (st ApplyStates) {
 		}
 
 		u.SetCooldown(id, ab.Cooldown)
+		u.noteUse(id)
 		st.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{
 			UnitID:    u.ID,
 			AbilityID: id,
@@ -215,10 +215,7 @@ func useOpportunityAbility(a *Arena, source, target *Unit) (state ApplyStates) {
 		return
 	}
 
-	id := ability.Opportunity
-	ab := ability.ByID(id)
-
-	cells := a.Board.Cells.InRangeHavingUnitAbility(target.PosVal(), ab.Range, id)
+	cells := a.Board.Cells.InReachOfUnitPassive(target.PosVal(), ability.Opportunity)
 	for _, c := range cells {
 		if !target.Alive() { // the hit (or a previous follow-up) killed it, don't hit the corpse
 			return
@@ -231,17 +228,20 @@ func useOpportunityAbility(a *Arena, source, target *Unit) (state ApplyStates) {
 		if u.ID == source.ID { // cannot have opportunity for your own attack
 			continue
 		}
+		ab, _ := u.Passive(ability.Opportunity)
+		id := ab.ID
 		if !u.AbilityReady(id) {
 			continue
 		}
 
 		u.SetCooldown(id, ab.Cooldown)
+		u.noteUse(id)
 		state.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{
 			UnitID:    u.ID,
 			AbilityID: id,
 			Target:    target.Pos,
 		}), ToUnitID: u.ID})
-		state.With(a.DealDamageToUnit(u, target, u.CurrentAtk))
+		state.With(a.DealDamageToUnit(u, target, u.CurrentAtk+ab.Effect.BonusDamage))
 	}
 
 	return
@@ -249,11 +249,9 @@ func useOpportunityAbility(a *Arena, source, target *Unit) (state ApplyStates) {
 
 // useFocusFieldAbility decreases non-passive ability cooldowns for friendly targets positioned next to the Mist area.
 func useFocusFieldAbility(a *Arena, unit *Unit) (st ApplyStates) {
-	id := ability.FocusField
-	ab := ability.ByID(id)
-
-	unitsWithFocusField := a.AlliesInRangeHavingAbility(unit, ab.Range, id)
-	for _, u := range unitsWithFocusField {
+	for _, u := range a.AlliesReachingWith(unit, ability.FocusField) {
+		ab, _ := u.Passive(ability.FocusField)
+		id := ab.ID
 		if u.ID == unit.ID { // cannot have FF to yourself
 			continue
 		}
@@ -276,6 +274,7 @@ func useFocusFieldAbility(a *Arena, unit *Unit) (st ApplyStates) {
 		}
 
 		if abUsed {
+			u.noteUse(id)
 			st.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{
 				UnitID:    u.ID,
 				AbilityID: id,
@@ -295,11 +294,9 @@ func useBottomlessVialAbility(a *Arena, _, target *Unit) (st ApplyStates) {
 		return
 	}
 
-	id := ability.BottomlessVial
-	ab := ability.ByID(id)
-
-	units := a.AlliesInRangeHavingAbility(target, ab.AreaRadius, id)
-	for _, u := range units {
+	for _, u := range a.AlliesReachingWith(target, ability.BottomlessVial) {
+		ab, _ := u.Passive(ability.BottomlessVial)
+		id := ab.ID
 		if !u.CanReact() || !u.AbilityReady(id) {
 			continue
 		}
@@ -309,6 +306,7 @@ func useBottomlessVialAbility(a *Arena, _, target *Unit) (st ApplyStates) {
 		}
 
 		u.SetCooldown(id, ab.Cooldown)
+		u.noteUse(id)
 		target.BaseHP += ab.Effect.AddHP
 
 		st.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{

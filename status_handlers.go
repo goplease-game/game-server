@@ -308,6 +308,18 @@ var debuffWardSH = &statusHandler{
 // onOtherStatusApplied, refreshing the duration if the status is already
 // active, and triggering onApply only on the status's first application.
 func ApplyStatusToUnit(a *Arena, st status.Type, from, to *Unit) (state ApplyStates) {
+	return applyStatus(a, st, from, to, 0, 0)
+}
+
+// applyAbilityStatus applies the status ab gives, as strong and as long as ab's
+// level makes it.
+func applyAbilityStatus(a *Arena, ab ability.Ability, from, to *Unit) (state ApplyStates) {
+	return applyStatus(a, ab.Effect.ApplyStatus, from, to, ab.Effect.StatusValue, ab.Effect.StatusTurns)
+}
+
+// applyStatus is ApplyStatusToUnit with the status stronger by value and
+// longer by turns than usual.
+func applyStatus(a *Arena, st status.Type, from, to *Unit, value, turns int) (state ApplyStates) {
 	if to.IsDead { // corpses don't get statuses
 		return
 	}
@@ -319,8 +331,8 @@ func ApplyStatusToUnit(a *Arena, st status.Type, from, to *Unit) (state ApplySta
 	}
 
 	sv := status.Value{
-		Duration: inst.Duration,
-		Value:    inst.InitialValue,
+		Duration: inst.Duration + turns,
+		Value:    inst.InitialValue + value,
 		Status:   inst,
 	}
 
@@ -344,7 +356,17 @@ func ApplyStatusToUnit(a *Arena, st status.Type, from, to *Unit) (state ApplySta
 	}
 
 	// If status already exists — just refresh duration, do not call onApply again.
-	_, alreadyActive := to.Statuses[st]
+	old, alreadyActive := to.Statuses[st]
+	if alreadyActive {
+		if statusH != nil && statusH.onApply != nil {
+			sv.Value = old.Value // what it gave is what onRemove takes back
+		} else {
+			sv.Value = max(sv.Value, old.Value)
+		}
+		if old.Duration != status.Permanent {
+			sv.Duration = max(sv.Duration, old.Duration)
+		}
+	}
 
 	to.AddStatus(sv)
 	state.ToAll(ApplyState{
@@ -352,6 +374,13 @@ func ApplyStatusToUnit(a *Arena, st status.Type, from, to *Unit) (state ApplySta
 		AddStatusMeta: sv.Meta,
 		ToUnitID:      to.ID,
 	})
+	if sv.Value != inst.InitialValue || sv.Duration != inst.Duration {
+		state.ToAll(ApplyState{
+			SetStatusValue:    map[status.Type]int{st: sv.Value},
+			SetStatusDuration: map[status.Type]int{st: sv.Duration},
+			ToUnitID:          to.ID,
+		})
+	}
 
 	if !alreadyActive && statusH != nil && statusH.onApply != nil {
 		state.With(statusH.onApply(a, from, to, sv))

@@ -55,7 +55,7 @@ type abilityUsedEvent struct {
 // basicAttackHandler processes standard direct single-target attacks using the caster's default attack attribute.
 func basicAttackHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
-	state = a.DealDamageToUnit(e.By, target, e.By.CurrentAtk+steadyAimBonus(e.By))
+	state = a.DealDamageToUnit(e.By, target, e.By.CurrentAtk+e.Ab.Effect.BonusDamage+steadyAimBonus(e.By))
 	return
 }
 
@@ -79,20 +79,41 @@ func fortifyHandler(a *Arena, e abilityUsedEvent) (sts ApplyStates, err error) {
 	units := a.AlliesInRange(e.By, e.Ab.AreaRadius)
 	val := e.Ab.Effect.AddShield
 	for _, u := range units {
-		u.CurrentShield += val
-		a.Stats.RecordShieldApplied(u.OwnerID, val)
-		sts.ToAll(
-			ApplyState{ChangeShield: new(val), ToUnitID: u.ID},
-			ApplyState{SetShield: new(u.CurrentShield), ToUnitID: u.ID},
-		)
+		sts.With(shieldUnit(a, u, val))
 	}
 
 	return sts, nil
 }
 
+// shieldUnit adds val to u's shield.
+func shieldUnit(a *Arena, u *Unit, val int) (sts ApplyStates) {
+	if val <= 0 {
+		return
+	}
+	u.CurrentShield += val
+	a.Stats.RecordShieldApplied(u.OwnerID, val)
+	sts.ToAll(
+		ApplyState{ChangeShield: new(val), ToUnitID: u.ID},
+		ApplyState{SetShield: new(u.CurrentShield), ToUnitID: u.ID},
+	)
+
+	return
+}
+
+// hitToo deals the damage an ability has besides its main effect, none if it
+// has none.
+func hitToo(a *Arena, e abilityUsedEvent, target *Unit) (state ApplyStates) {
+	if e.Ab.Effect.DealDamage <= 0 {
+		return
+	}
+
+	return a.DealDamageToUnit(e.By, target, e.Ab.Effect.DealDamage)
+}
+
 // provokeHandler marks the caster as provoking and inflicts the provoked status condition on nearby enemies.
 func provokeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	state.With(ApplyStatusToUnit(a, status.Provoking, e.By, e.By))
+	state.With(shieldUnit(a, e.By, e.Ab.Effect.AddShield))
 
 	units := a.EnemiesInRange(e.By, e.Ab.AreaRadius)
 	for _, u := range units {
@@ -106,7 +127,8 @@ func provokeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error)
 func shieldBashHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
 
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
+	state.With(applyAbilityStatus(a, e.Ab, e.By, target))
+	state.With(hitToo(a, e, target))
 	return
 }
 
@@ -123,7 +145,7 @@ func powerPushHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err erro
 		state.ToAll(ApplyState{MoveTo: new(pos), MoveCause: MovePushed, ToUnitID: target.ID})
 	} else {
 		dealDmg = e.Ab.Effect.DealAltDamage
-		state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
+		state.With(applyAbilityStatus(a, e.Ab, e.By, target))
 	}
 
 	state.With(a.DealDamageToUnit(e.By, target, dealDmg))
@@ -193,7 +215,7 @@ func translocationHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err 
 func timeWarpHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
 
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
+	state.With(applyAbilityStatus(a, e.Ab, e.By, target))
 	return
 }
 
@@ -206,6 +228,7 @@ func purgeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 			state.With(removeStatusFromUnit(a, st, target))
 		}
 	}
+	state.With(hitToo(a, e, target))
 
 	return
 }
@@ -221,7 +244,7 @@ func purifyHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) 
 	}
 
 	state.With(healUnit(a, target, e.Ab.Effect.HealHP))
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
+	state.With(applyAbilityStatus(a, e.Ab, e.By, target))
 
 	return
 }
@@ -322,7 +345,7 @@ func piercingShotHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err e
 func battleCryHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	units := a.AlliesInRange(e.By, e.Ab.AreaRadius)
 	for _, u := range units {
-		state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, u))
+		state.With(applyAbilityStatus(a, e.Ab, e.By, u))
 	}
 
 	return
@@ -350,7 +373,7 @@ func shadowStepHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err err
 func huntersMarkHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
 
-	return ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target), nil
+	return applyAbilityStatus(a, e.Ab, e.By, target), nil
 }
 
 // hamstringShotHandler inflicts single-target damage alongside a movement-impairing status debuff.
@@ -358,7 +381,7 @@ func hamstringShotHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err 
 	target := a.UnitAt(e.At)
 
 	state.With(a.DealDamageToUnit(e.By, target, e.Ab.Effect.DealDamage))
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
+	state.With(applyAbilityStatus(a, e.Ab, e.By, target))
 
 	return
 }
@@ -400,27 +423,22 @@ func healUnit(a *Arena, u *Unit, amount int) (state ApplyStates) {
 // strength is its duration, so the clients get it right after the status.
 func venomBladeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, target))
-
-	if sv, ok := target.Statuses[status.Poisoned]; ok {
-		state.ToAll(ApplyState{
-			SetStatusDuration: map[status.Type]int{status.Poisoned: sv.Duration},
-			ToUnitID:          target.ID,
-		})
-	}
+	state.With(applyAbilityStatus(a, e.Ab, e.By, target))
 
 	return
 }
 
 // hasteHandler gives the target +1 move point for the rest of the battle; see hastedSH.
 func hasteHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, a.UnitAt(e.At)))
+	state.With(applyAbilityStatus(a, e.Ab, e.By, a.UnitAt(e.At)))
 	return
 }
 
 // disruptHandler leaves the target only its basic attack on its next turn; see disruptedSH.
 func disruptHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
-	state.With(ApplyStatusToUnit(a, e.Ab.Effect.ApplyStatus, e.By, a.UnitAt(e.At)))
+	target := a.UnitAt(e.At)
+	state.With(applyAbilityStatus(a, e.Ab, e.By, target))
+	state.With(hitToo(a, e, target))
 	return
 }
 

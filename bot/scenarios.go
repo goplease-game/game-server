@@ -487,7 +487,7 @@ func scenarioTranslocationRescueAlly(b *Bot, u *game.Unit) *simAction {
 	})
 
 	for _, ally := range allies {
-		if u.PosVal().Distance(ally.PosVal()) > transRange {
+		if !b.canAim(u.PosVal(), ally.PosVal(), transRange) {
 			continue
 		}
 		for _, enemy := range b.enemies(u) {
@@ -627,7 +627,7 @@ func scenarioMoveToAlly(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	if ptReachableBefore && !canReachFrom(moveTo, target, atk.Range) {
+	if ptReachableBefore && !b.canAim(moveTo, target.PosVal(), atk.Range) {
 		return nil
 	}
 

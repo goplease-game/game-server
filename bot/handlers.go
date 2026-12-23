@@ -53,9 +53,9 @@ func (b *Bot) handleOpponentUnitPlaced(data json.RawMessage) {
 	load.Unit.Pos = &load.Coord
 
 	cell := b.state.board.Cells[load.Coord]
-	if cell == nil {
-		log.Printf("[bot] [unit_placed] cell not found at %s", load.Coord)
-		return
+	if cell == nil { // a foe of the adventure joins from off the board
+		cell = &game.BoardCell{Coord: load.Coord}
+		b.state.board.Cells[load.Coord] = cell
 	}
 	cell.Unit = load.Unit
 
@@ -235,6 +235,8 @@ func (b *Bot) handleGameOver(action api.Action) {
 		log.Println("[bot] lost")
 	case api.OppSurrenderedAction:
 		log.Println("[bot] opponent surrendered")
+	case api.EscapedAction:
+		log.Println("[bot] opponent got away")
 	}
 
 	b.t.close()

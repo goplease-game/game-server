@@ -159,8 +159,8 @@ func (b *Bot) killUnit(unitID ds.ID) {
 // findAttackPosition finds the optimal reachable cell from which unit `u`
 // can attack the `target` unit within the specified `attackRange`.
 func (b *Bot) findAttackPosition(u *game.Unit, target *game.Unit, attackRange int) (game.HexCoord, bool) {
-	// If the target is already within attack range from the current position, stay put.
-	if u.PosVal().Distance(target.PosVal()) <= attackRange {
+	// If the target is already within attack range and in sight from the current position, stay put.
+	if b.canAim(u.PosVal(), target.PosVal(), attackRange) {
 		return u.PosVal(), true
 	}
 
@@ -180,8 +180,8 @@ func (b *Bot) findAttackPosition(u *game.Unit, target *game.Unit, attackRange in
 			continue
 		}
 
-		// Check if the target is within the ability's range from this specific hex.
-		if coord.Distance(target.PosVal()) <= attackRange {
+		// Check if the target is within the ability's range, and in sight, from this specific hex.
+		if b.canAim(coord, target.PosVal(), attackRange) {
 			moveDist := u.PosVal().Distance(coord)
 			if moveDist < bestDist {
 				bestDist = moveDist

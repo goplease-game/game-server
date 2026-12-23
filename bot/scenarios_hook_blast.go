@@ -76,7 +76,7 @@ func scenarioHookIntoMelee(b *Bot, u *game.Unit) *simAction {
 
 	ab := ability.ByID(ability.GrapplingHook)
 	for _, e := range b.targets(u) {
-		if u.PosVal().Distance(e.PosVal()) > ab.Range || b.nextToAlly(u, e) {
+		if !b.canAim(u.PosVal(), e.PosVal(), ab.Range) || b.nextToAlly(u, e) {
 			continue
 		}
 		dest := b.state.board.PullDestination(e.PosVal(), u.PosVal(), ab.Effect.Pull)
@@ -139,7 +139,7 @@ func scenarioFireball(b *Bot, u *game.Unit) *simAction {
 	var best *game.HexCoord
 	bestScore := u.CurrentAtk
 	for center := range b.state.board.Cells {
-		if u.PosVal().Distance(center) > ab.Range {
+		if !b.canAim(u.PosVal(), center, ab.Range) {
 			continue
 		}
 		score, ok := b.fireballScore(u, center, ab.AreaRadius)

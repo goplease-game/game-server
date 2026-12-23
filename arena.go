@@ -28,6 +28,9 @@ var (
 	// ErrTargetOutOfRange is returned when the target is outside the ability range.
 	ErrTargetOutOfRange = errors.New("target out of range")
 
+	// ErrTargetOutOfSight is returned when a wall stands between the unit and the target.
+	ErrTargetOutOfSight = errors.New("target out of sight")
+
 	// ErrNoUnitAtTarget is returned when there is no unit at the target cell.
 	ErrNoUnitAtTarget = errors.New("no unit at target cell")
 
@@ -142,6 +145,15 @@ type Arena struct {
 
 	// Endless, when set, makes the match an endless run: see EnableEndless.
 	Endless *Endless
+
+	// Joining, if set, returns the units that join the battle now, each with its
+	// owner and position: foes of a dungeon a hero has come upon. It returns
+	// a unit only once.
+	Joining func() []*Unit
+	// InSight, if set, reports whether the two sides see each other. Once they
+	// have not for EscapeTurns of everyone's turns, the battle ends.
+	InSight     func() bool
+	unseenTurns int // how many turns in a row they have not
 
 	Stats *Stats
 
@@ -473,6 +485,8 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 		return ApplyStates{}, ErrNotYourTurn
 	}
 
+	// It may have gone to another level since the player chose it.
+	req.AbilityID = u.abilityNow(req.AbilityID)
 	ab := ability.ByID(req.AbilityID)
 
 	err = a.ValidateAbilityUse(u, ab, req.Target)
@@ -508,7 +522,10 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 		}
 	}
 
-	handler, ok := abilityHandlers[req.AbilityID]
+	handler, ok := abilityHandlers[ab.ID]
+	if !ok {
+		handler, ok = abilityHandlers[ab.Base]
+	}
 	if !ok {
 		return ApplyStates{}, ErrNoAbilityHandler
 	}
@@ -530,6 +547,7 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 	})
 
 	u.SetCooldown(ab.ID, ab.Cooldown)
+	u.noteUse(ab.ID)
 	a.Stats.RecordAbilityUse(u.OwnerID, string(ab.ID))
 
 	return state, nil
@@ -729,10 +747,11 @@ func (a *Arena) EnemiesInRange(u *Unit, radius int) []*Unit {
 	return units
 }
 
-// AlliesInRangeHavingAbility filters and returns friendly units possessing a specific ability within range.
-func (a *Arena) AlliesInRangeHavingAbility(u *Unit, radius int, abID ability.ID) []*Unit {
+// AlliesReachingWith returns the friendly units whose passive base, or one made after
+// it, reaches u.
+func (a *Arena) AlliesReachingWith(u *Unit, base ability.ID) []*Unit {
 	units := []*Unit{}
-	cells := a.Board.Cells.InRangeHavingUnitAbility(u.PosVal(), radius, abID)
+	cells := a.Board.Cells.InReachOfUnitPassive(u.PosVal(), base)
 	for _, c := range cells {
 		if !c.Unit.Alive() || c.Unit.IsEnemy(u) {
 			continue
@@ -744,10 +763,11 @@ func (a *Arena) AlliesInRangeHavingAbility(u *Unit, radius int, abID ability.ID)
 	return units
 }
 
-// EnemiesInRangeHavingAbility filters and returns opposing units possessing a specific ability within range.
-func (a *Arena) EnemiesInRangeHavingAbility(u *Unit, radius int, abID ability.ID) []*Unit {
+// EnemiesReachingWith returns the opposing units whose passive base, or one made after
+// it, reaches u.
+func (a *Arena) EnemiesReachingWith(u *Unit, base ability.ID) []*Unit {
 	units := []*Unit{}
-	cells := a.Board.Cells.InRangeHavingUnitAbility(u.PosVal(), radius, abID)
+	cells := a.Board.Cells.InReachOfUnitPassive(u.PosVal(), base)
 	for _, c := range cells {
 		if !c.Unit.Alive() || c.Unit.IsAlly(u) {
 			continue
@@ -849,8 +869,11 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 	if caster.Pos.Distance(*targetAt) > rangeN {
 		return abilityErr(ab.ID, ErrTargetOutOfRange)
 	}
+	if !a.Board.Walls.ClearSight(caster.PosVal(), *targetAt) {
+		return abilityErr(ab.ID, ErrTargetOutOfSight)
+	}
 
-	if ab.ID == ability.Haste {
+	if ab.ID.Is(ability.Haste) {
 		if err := validateHasteTarget(a.UnitAt(*targetAt)); err != nil {
 			return err
 		}

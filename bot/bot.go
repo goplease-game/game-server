@@ -117,7 +117,7 @@ func (b *Bot) handle(msg api.InMessage) {
 	case api.NewGameAction:
 		b.handleNewGame(msg.Data)
 
-	case api.YouWinAction, api.YouLoseAction, api.OppSurrenderedAction:
+	case api.YouWinAction, api.YouLoseAction, api.OppSurrenderedAction, api.EscapedAction:
 		b.handleGameOver(msg.Action)
 
 	case api.PlaceUnitAction:
