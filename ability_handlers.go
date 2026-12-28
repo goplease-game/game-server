@@ -223,7 +223,7 @@ func timeWarpHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error
 func purgeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
 
-	for st, v := range target.Statuses {
+	for st, v := range inOrder(target.Statuses) {
 		if v.IsPositive() {
 			state.With(removeStatusFromUnit(a, st, target))
 		}
@@ -237,7 +237,7 @@ func purgeHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 func purifyHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
 	target := a.UnitAt(e.At)
 
-	for st, v := range target.Statuses {
+	for st, v := range inOrder(target.Statuses) {
 		if v.IsNegative() {
 			state.With(removeStatusFromUnit(a, st, target))
 		}
@@ -322,7 +322,7 @@ func idolihuSpinHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err er
 	units := a.EnemiesInRange(e.By, e.Ab.AreaRadius)
 	units = append(units, a.Corpses(e.By.PosVal(), e.Ab.AreaRadius)...)
 	for _, u := range units {
-		state.With(a.DealDamageToUnit(e.By, u, e.By.CurrentAtk))
+		state.With(a.DealDamageToUnit(e.By, u, e.By.CurrentAtk+e.Ab.Effect.BonusDamage))
 	}
 
 	return
@@ -485,7 +485,7 @@ func corpseExplosionHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, er
 // fireballHandler deals the caster's ATK at the target cell and half of it,
 // at least 1, to every unit and corpse around, the caster's own included.
 func fireballHandler(a *Arena, e abilityUsedEvent) (state ApplyStates, err error) {
-	atk := e.By.CurrentAtk
+	atk := e.By.CurrentAtk + e.Ab.Effect.BonusDamage
 	splash := max(1, atk/2)
 
 	// Collect first: the blast can turn a unit into a corpse mid-loop.

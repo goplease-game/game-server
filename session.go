@@ -31,6 +31,11 @@ type Session struct {
 	timers     map[ds.ID]*time.Timer
 	OnGameOver func(Result)
 
+	// OnAction, if set, is called with each action before it is handled, refused
+	// ones too, but not with those that only show the player is there. It is
+	// called one action at a time, and must not call the session.
+	OnAction func(playerID ds.ID, action api.Action, data json.RawMessage)
+
 	// IdleAfter is how long the player the game waits for may do nothing
 	// before the game log says they are idling.
 	IdleAfter time.Duration
@@ -188,6 +193,9 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 		s.sendErr(playerID, ErrUpgradesPending.Error())
 		return
 	}
+	if s.OnAction != nil && action != api.ActivityAction {
+		s.OnAction(playerID, action, data)
+	}
 
 	switch action {
 	case api.ActivityAction:
@@ -236,6 +244,20 @@ func (s *Session) Close() {
 
 	close(s.P1Events)
 	close(s.P2Events)
+}
+
+// Snapshot returns the match as it stands for playerID, as they are told of it when they
+// rejoin. ErrMatchOver when it has ended.
+func (s *Session) Snapshot(playerID ds.ID) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	p, idx := s.Arena.PlayerByID(playerID)
+	if s.closed || s.Arena.Phase == GameOverPhase || p == nil {
+		return nil, ErrMatchOver
+	}
+
+	return json.Marshal(s.newGamePayload(idx))
 }
 
 // handleReadyToPlay marks the player ready and starts the game loop
@@ -839,6 +861,9 @@ func (s *Session) logState(st ApplyState) {
 	}
 	if st.IsDead {
 		s.Log.LogEffect(unit + " died")
+	}
+	if st.Raised {
+		s.Log.LogEffect(unit + " rose from the dead")
 	}
 	if st.RemoveCorpse {
 		s.Log.LogEffect(goneText(unit))

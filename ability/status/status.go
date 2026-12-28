@@ -54,6 +54,8 @@ type Value struct {
 	Value    int            `json:"value"`
 	Status   *Status        `json:"status"`
 	Meta     map[string]any `json:"meta"`
+	// Gained is how much ATK the status has given so far, for one that gives Value each turn.
+	Gained int `json:"gained,omitempty"`
 }
 
 // IsPositive reports whether the value's status has a positive alignment.

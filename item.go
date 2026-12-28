@@ -24,7 +24,7 @@ type Item struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// HealPercent is how much HP the item gives back, in percent of the
-	// unit's base HP, rounded up.
+	// unit's base HP, rounded down.
 	HealPercent int `json:"heal_percent,omitempty"`
 }
 
@@ -55,7 +55,7 @@ func (a *Arena) UseItem(playerID ds.ID) (state ApplyStates, err error) {
 		u.Item = u.NextItem(it)
 	}
 	state.ToAll(ApplyState{ItemUsed: true, NextItem: u.Item, ToUnitID: u.ID})
-	state.With(healUnit(a, u, (u.BaseHP*it.HealPercent+99)/100)) //nolint:mnd // percent, rounded up
+	state.With(healUnit(a, u, u.BaseHP*it.HealPercent/100)) //nolint:mnd // percent, rounded down
 
 	return state, nil
 }

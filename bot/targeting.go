@@ -152,8 +152,21 @@ func basicAttack(u *game.Unit) *ability.Ability {
 	return nil
 }
 
-// ready reports whether u has the ability and it is off cooldown.
-func ready(u *game.Unit, id ability.ID) bool {
+// own returns the ability by which u has base: base itself, or, in the adventure, the one
+// made after it, at the level u has it. It is base if u has none.
+func own(u *game.Unit, base ability.ID) ability.ID {
+	for _, id := range u.Abilities {
+		if id.Is(base) {
+			return id
+		}
+	}
+
+	return base
+}
+
+// ready reports whether u has ability base and it is off cooldown.
+func ready(u *game.Unit, base ability.ID) bool {
+	id := own(u, base)
 	return u.HasAbility(id) && u.AbilityReady(id)
 }
 
@@ -177,22 +190,13 @@ func strikesUnit(a ability.Ability) bool {
 func (b *Bot) scenarioExecute(u *game.Unit) *simAction {
 	ids := slices.Clone(u.Abilities)
 	slices.SortStableFunc(ids, func(x, y ability.ID) int {
-		// Basic attack first: it has no cooldown to spend.
-		bx, by := ability.ByID(x).IsBasicAttack(), ability.ByID(y).IsBasicAttack()
-		switch {
-		case bx && !by:
-			return -1
-		case by && !bx:
-			return 1
-		default:
-			return 0
-		}
+		return cmp.Compare(killOrder(x), killOrder(y))
 	})
 
 	for _, e := range b.targets(u) {
 		for _, id := range ids {
 			ab := ability.ByID(id)
-			if !u.AbilityReady(id) || !strikesUnit(ab) {
+			if !u.AbilityReady(id) || !strikesUnit(ab) || ofAdventure(id) && id.Is(ability.Fireball) {
 				continue
 			}
 			dmg := b.estimateAbilityDamage(u, id)
@@ -214,6 +218,20 @@ func (b *Bot) scenarioExecute(u *game.Unit) *simAction {
 	return nil
 }
 
+// killOrder tells when to try to kill with ability id: the lower, the sooner. The basic
+// attack goes before the rest, having no cooldown to spend; in the adventure, what gives
+// another action for a kill goes before it.
+func killOrder(id ability.ID) int {
+	switch ab := ability.ByID(id); {
+	case ofAdventure(id) && ab.Effect.AddAP > 0:
+		return 0
+	case ab.IsBasicAttack():
+		return 1
+	default:
+		return 2 //nolint:mnd // the last
+	}
+}
+
 // bonusDamage is the damage a hit of u on e with ab, struck from the cell
 // from, gets on top of the ability's own: Hunter's Mark on e, and u's
 // Executioner and Steady Aim.
@@ -222,13 +240,13 @@ func bonusDamage(u, e *game.Unit, ab ability.Ability, from game.HexCoord) int {
 	if mark, ok := e.Statuses[status.Marked]; ok {
 		bonus += mark.Value
 	}
-	if u.HasAbility(ability.Executioner) && e.CurrentHP*2 <= e.BaseHP {
-		bonus += ability.ByID(ability.Executioner).Effect.BonusDamage
+	if p, ok := u.Passive(ability.Executioner); ok && e.CurrentHP*2 <= e.BaseHP {
+		bonus += p.Effect.BonusDamage
 	}
 	// The bot moves and strikes in one go, so standing still means from is
 	// where the unit is.
-	if ab.IsBasicAttack() && u.HasAbility(ability.SteadyAim) && from == u.PosVal() {
-		bonus += ability.ByID(ability.SteadyAim).Effect.BonusDamage
+	if p, ok := u.Passive(ability.SteadyAim); ok && ab.IsBasicAttack() && from == u.PosVal() {
+		bonus += p.Effect.BonusDamage
 	}
 
 	return bonus

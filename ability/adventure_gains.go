@@ -64,6 +64,32 @@ var gains = map[ID]map[int]Gain{
 		2: {Range: 1}, 4: {Range: 1}, 5: {Atk: 1}, 7: {Cooldown: -1}, 8: {Range: 1}, 10: {Atk: 1},
 	},
 
+	AdventureIdolihuSpin: {
+		3: {Bonus: 1}, 5: {Bonus: 1}, 7: {Cooldown: -1}, 8: {Bonus: 1}, 10: {Bonus: 1},
+	},
+	AdventureGangUp: {
+		2: {Bonus: 1}, 4: {Bonus: 1}, 5: {Bonus: 1}, 7: {Cooldown: -1}, 8: {Bonus: 1}, 10: {Bonus: 2},
+	},
+	AdventureEliminate: {
+		2: {Damage: 1}, 3: {Damage: 1}, 4: {Damage: 1}, 5: {Damage: 1}, 6: {Damage: 1},
+		7: {Cooldown: -1}, 8: {Damage: 1}, 9: {Damage: 1}, 10: {Damage: 2},
+	},
+	AdventurePiercingShot: {
+		2: {Damage: 1}, 3: {Radius: 1}, 4: {Damage: 1}, 5: {Damage: 1}, 6: {Radius: 1},
+		7: {Cooldown: -1}, 8: {Damage: 1}, 9: {Damage: 1}, 10: {Damage: 1},
+	},
+	// Hamstring Shot gets no shorter cooldown, as Shield Bash: a foe would never
+	// get anywhere again.
+	AdventureHamstringShot: {
+		2: {Damage: 1}, 3: {Range: 1}, 4: {Damage: 1}, 5: {Damage: 1}, 6: {Range: 1},
+		7: {Damage: 1}, 8: {Damage: 1}, 9: {Damage: 1}, 10: {Damage: 1},
+	},
+	// The blasts of Fireball and Corpse Explosion get no wider: their effects show
+	// those of the arena.
+	AdventureFireball: {
+		3: {Bonus: 1}, 4: {Range: 1}, 5: {Bonus: 1}, 7: {Cooldown: -1}, 8: {Bonus: 1}, 9: {Range: 1}, 10: {Bonus: 1},
+	},
+
 	AdventureUndyingWill: {
 		2: {Heal: 1}, 3: {Shield: 2}, 4: {Heal: 1}, 5: {Shield: 2}, 6: {Heal: 1},
 		7: {Cooldown: -1}, 8: {Heal: 1}, 9: {Shield: 2}, 10: {Heal: 3, Shield: 4},
@@ -92,6 +118,29 @@ var gains = map[ID]map[int]Gain{
 	},
 	AdventureSteadyAim: {
 		4: {Bonus: 1}, 7: {Bonus: 1}, 10: {Bonus: 1},
+	},
+
+	AdventureBite: basicGains,
+	// Its poison grows with the ATK of the foe already.
+	AdventureVenomousBite: {
+		5: {Turns: 1}, 8: {Turns: 1}, 10: {Cooldown: -1},
+	},
+	AdventureGrapplingHook: {
+		2: {Damage: 1}, 3: {Range: 1}, 4: {Damage: 1}, 5: {Damage: 1}, 7: {Range: 1}, 8: {Damage: 1}, 10: {Damage: 1},
+	},
+	AdventureCorpseExplosion: {
+		2: {Damage: 1}, 3: {Range: 1}, 4: {Damage: 1}, 5: {Damage: 1}, 6: {Damage: 1},
+		7: {Cooldown: -1}, 8: {Damage: 1}, 9: {Range: 1}, 10: {Damage: 1},
+	},
+	AdventureBloodthirst: {
+		4: {Heal: 1}, 7: {Heal: 1}, 10: {Heal: 1},
+	},
+	AdventureDevour: {
+		2: {Heal: 2}, 3: {Heal: 2}, 4: {Heal: 2}, 5: {Atk: 1}, 6: {Heal: 2},
+		7: {Heal: 2}, 8: {Radius: 1}, 9: {Heal: 2}, 10: {Atk: 1},
+	},
+	AdventureRaiseDead: {
+		3: {Radius: 1}, 5: {Cooldown: -1}, 7: {Radius: 1}, 10: {Radius: 2},
 	},
 }
 

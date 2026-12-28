@@ -53,6 +53,9 @@ type Unit struct {
 
 	IsOpponent bool `json:"is_opponent"`
 	IsDead     bool `json:"is_dead"`
+	// Pet is whether the unit fights for its owner as it likes: they do not command it, and it
+	// does not fight on without their others.
+	Pet bool `json:"pet,omitempty"`
 
 	PhantomAPUsedThisTurn int `json:"phantom_ap_used_this_turn"`
 

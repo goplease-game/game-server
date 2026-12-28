@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math/rand"
+	"math/rand/v2"
 	"time"
 
 	"github.com/goplease-game/game-server"
@@ -34,6 +34,11 @@ type Bot struct {
 
 	// playingUnitID is the bot's unit whose turn it is playing, if any.
 	playingUnitID ds.ID
+
+	// rng is what the bot decides by where it does not care, see Seed.
+	rng *rand.Rand
+	// Delay is the pause before each of its own actions, for the player to follow them.
+	Delay time.Duration
 }
 
 // New instantiates and returns a pre-configured Bot runner referencing default connection addresses.
@@ -45,7 +50,7 @@ func New() *Bot {
 	// ws://localhost:port/play/.
 	wsPlayEndpoint := fmt.Sprintf("ws://%s/play/", botAddr)
 
-	return &Bot{t: newWSTransport(wsPlayEndpoint)}
+	return &Bot{t: newWSTransport(wsPlayEndpoint), rng: newRand(rand.Uint64()), Delay: replyDelay} //nolint:gosec // a game, not a secret
 }
 
 // NewWithSession creates a Bot that plays directly against a Session
@@ -54,7 +59,17 @@ func NewWithSession(playerID ds.ID, session *game.Session) *Bot {
 	return &Bot{
 		playerID: playerID,
 		t:        newChanTransport(playerID, session),
+		rng:      newRand(rand.Uint64()), //nolint:gosec // a game, not a secret
+		Delay:    replyDelay,
 	}
+}
+
+// Seed has the bot decide by seed: in the same battle against the same moves it does the
+// same. Call it before the battle begins.
+func (b *Bot) Seed(seed uint64) { b.rng = newRand(seed) }
+
+func newRand(seed uint64) *rand.Rand {
+	return rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // a game, not a secret
 }
 
 // Connect opens a network pipeline toward the server, polls for authentication handshake tokens, and spawns processing threads.
@@ -101,7 +116,7 @@ func (b *Bot) Run() {
 
 // PlayerName samples and yields a randomized aesthetic nickname chosen out of the predefined Richard catalog.
 func PlayerName() string {
-	return richardAndPerfectFamily[rand.Intn(len(richardAndPerfectFamily))] //nolint:gosec
+	return richardAndPerfectFamily[rand.IntN(len(richardAndPerfectFamily))] //nolint:gosec
 }
 
 // handle intercepts structural server frames and channels them over into automated strategic routine updates.

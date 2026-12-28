@@ -12,7 +12,7 @@ func TestItemHealsForFreeOnce(t *testing.T) {
 	ar, p1, p2 := setupGame(t)
 	silver := placeUnit(t, ar, p1.ID, SilverID, 0, 0)
 	placeUnit(t, ar, p2.ID, JulyID, 0, 3)
-	silver.Item = &game.Item{ID: "potion", Name: "Potion", HealPercent: 30}
+	silver.Item = &game.Item{ID: "potion", Name: "Potion", HealPercent: 25}
 	silver.BaseHP, silver.CurrentHP = 11, 11
 	ar.Phase = game.PlayPhase
 	ar.DisableTurnTimer = true
@@ -29,8 +29,8 @@ func TestItemHealsForFreeOnce(t *testing.T) {
 	ap := silver.CurrentAP
 	s := game.NewSessionFromSnapshot(ar)
 	s.Handle(p1.ID, api.UseItemAction, nil)
-	if silver.CurrentHP != 6 { // 30% of 11, rounded up, is 4
-		t.Errorf("the unit has %d HP, want 6", silver.CurrentHP)
+	if silver.CurrentHP != 4 { // 25% of 11, rounded down, is 2
+		t.Errorf("the unit has %d HP, want 4", silver.CurrentHP)
 	}
 	if silver.CurrentAP != ap || silver.Item != nil || ar.ActingUnit() != silver {
 		t.Error("the potion took AP, stayed, or ended the turn")

@@ -65,6 +65,18 @@ func TestLevelsWorkInBattle(t *testing.T) {
 	if _, foe := useAt(t, ability.AtLevel(ability.AdventureHuntersMark, 5), false); foe.Statuses[status.Marked].Value != 2 {
 		t.Errorf("the mark is %+v, want 2 strong", foe.Statuses[status.Marked])
 	}
+	// A spin and a fireball are the hero's 4 ATK and more, what the weapons shoot is their own.
+	for id, want := range map[ability.ID]int{
+		ability.AtLevel(ability.AdventureIdolihuSpin, 5):  34,
+		ability.AtLevel(ability.AdventureFireball, 5):     34,
+		ability.AtLevel(ability.AdventureGangUp, 5):       36,
+		ability.AtLevel(ability.AdventureEliminate, 5):    33,
+		ability.AtLevel(ability.AdventurePiercingShot, 5): 34,
+	} {
+		if _, foe := useAt(t, id, false); foe.CurrentHP != want {
+			t.Errorf("%s left %d HP, want %d", id, foe.CurrentHP, want)
+		}
+	}
 	for _, id := range []ability.ID{ability.AdventurePurge, ability.AdventureDisrupt} {
 		if _, foe := useAt(t, ability.AtLevel(id, 2), false); foe.CurrentHP != 39 {
 			t.Errorf("%s left %d HP, want 39", id, foe.CurrentHP)
@@ -132,5 +144,76 @@ func TestLessonIsGivenInBattle(t *testing.T) {
 	hero.CurrentAP = 1
 	if _, err := ar.UseAbility(use, p1.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A frenzy the hero is in grows with the skill that makes it, and goes with all it gave.
+func TestFrenzyGrowsWithItsSkill(t *testing.T) {
+	ar, p1, p2 := setupGame(t)
+	hero := placeUnit(t, ar, p1.ID, SilverID, 0, 0)
+	july := placeUnit(t, ar, p2.ID, JulyID, 0, 1)
+	placeUnit(t, ar, p1.ID, BasID, -1, 0) // the players place them by turns
+	foes := []*game.Unit{july, placeUnit(t, ar, p2.ID, FletchID, 1, 0)}
+	heal := ability.AtLevel(ability.AdventureHeal, 1)
+	hero.Abilities = []ability.ID{ability.BasicMeleeAttack, heal, ability.AtLevel(ability.AdventureFrenzy, 9)}
+	hero.CurrentAtk = 4
+	ar.Phase = game.PlayPhase
+	ar.DisableTurnTimer = true
+	activate(ar, hero)
+	walk := func(to game.HexCoord) {
+		t.Helper()
+		hero.CurrentMP = 9
+		if _, err := ar.MoveUnit(hero.ID, to, p1.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	walk(game.HexCoord{Q: 1, R: 1})
+	if got := hero.Statuses[status.Frenzied].Value; got != 2 || hero.CurrentAtk != 6 {
+		t.Fatalf("a frenzy of %d, %d ATK, want 2 and 6", got, hero.CurrentAtk)
+	}
+
+	hero.Learn = func(ability.ID) []game.Lesson {
+		return []game.Lesson{{Ability: ability.AtLevel(ability.AdventureFrenzy, 10), Better: "frenzy"}}
+	}
+	at := hero.PosVal()
+	if _, err := ar.UseAbility(game.UseAbilityPayload{UnitID: hero.ID, AbilityID: heal, Target: &at}, p1.ID); err != nil {
+		t.Fatal(err)
+	}
+	told, atk := 0, 0
+	for _, st := range ar.TakeLessons().Global {
+		if v, ok := st.SetStatusValue[status.Frenzied]; ok {
+			told = v
+		}
+		if st.SetAtk != nil {
+			atk = *st.SetAtk
+		}
+	}
+	if got := hero.Statuses[status.Frenzied].Value; got != 3 || told != 3 || hero.CurrentAtk != 7 || atk != 7 {
+		t.Errorf("a frenzy of %d (told %d), %d ATK (told %d), want 3 and 7", got, told, hero.CurrentAtk, atk)
+	}
+
+	for _, foe := range foes {
+		foe.IsDead = true
+	}
+	walk(game.HexCoord{Q: 2, R: 1})
+	if hero.HasStatus(status.Frenzied) || hero.CurrentAtk != 4 {
+		t.Errorf("out of the frenzy the hero has %d ATK, want 4", hero.CurrentAtk)
+	}
+}
+
+// Impatience tells how much it has given in all.
+func TestImpatienceCountsWhatItGave(t *testing.T) {
+	ar, p1, _ := setupGame(t)
+	hero := placeUnit(t, ar, p1.ID, SilverID, 0, 0)
+	hero.CurrentAtk = 4
+	game.ApplyStatusToUnit(ar, status.Impatience, hero, hero)
+	for turn := 1; turn <= 3; turn++ {
+		told := 0
+		for _, st := range game.OnTurnStart(ar, hero).Global {
+			told += st.SetStatusGained[status.Impatience]
+		}
+		if got := hero.Statuses[status.Impatience].Gained; got != turn || told != turn || hero.CurrentAtk != 4+turn {
+			t.Errorf("on turn %d it has given %d (told %d), %d ATK", turn, got, told, hero.CurrentAtk)
+		}
 	}
 }

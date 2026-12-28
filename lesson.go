@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/goplease-game/game-server/ability"
+	"github.com/goplease-game/game-server/ability/status"
 )
 
 // Lesson is what comes of practice in a battle: an ability of a unit gone to
@@ -23,9 +24,34 @@ func (a *Arena) TakeLessons() (state ApplyStates) {
 		for _, l := range u.lessons {
 			u.setAbility(l.Ability)
 			state.ToAll(ApplyState{SetAbility: new(l.Ability), Lesson: l.Better, ToUnitID: u.ID})
+			state.With(u.refreshFrenzy(l.Ability))
 		}
 		u.lessons = nil
 	}
+
+	return state
+}
+
+// refreshFrenzy has the frenzy the unit is in be as strong as id, which it has just learnt,
+// makes it: a new one does not come while the old one lasts. It does nothing for any other
+// ability.
+func (u *Unit) refreshFrenzy(id ability.ID) (state ApplyStates) {
+	sv, frenzied := u.Statuses[status.Frenzied]
+	if !frenzied || !id.Is(ability.Frenzy) {
+		return state
+	}
+	was := sv.Value
+	sv.Value = sv.Status.InitialValue + ability.ByID(id).Effect.StatusValue
+	if sv.Value == was {
+		return state
+	}
+	u.Statuses[status.Frenzied] = sv
+	u.CurrentAtk += sv.Value - was
+	state.ToAll(
+		ApplyState{SetStatusValue: map[status.Type]int{status.Frenzied: sv.Value}, ToUnitID: u.ID},
+		ApplyState{ChangeAtk: new(sv.Value - was), ToUnitID: u.ID},
+		ApplyState{SetAtk: new(u.CurrentAtk), ToUnitID: u.ID},
+	)
 
 	return state
 }

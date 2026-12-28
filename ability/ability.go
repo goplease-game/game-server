@@ -110,6 +110,9 @@ type Ability struct {
 	// both friendly and enemy, regardless of TargetMode.
 	TargetsCorpses bool `json:"targets_corpses"`
 
+	// Looks is what its picture and effect are found by, if they are not those of Base.
+	Looks ID `json:"-"`
+
 	// Tags say what the ability does, see Tag. Filled in by ByID.
 	Tags []Tag `json:"tags,omitempty"`
 
@@ -182,8 +185,11 @@ var catalogOrder = []ID{
 }
 
 // Picture returns the ability whose picture and effect this one has: its
-// Base, or itself.
+// Looks, its Base, or itself.
 func (a Ability) Picture() ID {
+	if a.Looks != Unknown {
+		return a.Looks
+	}
 	if a.Base != Unknown {
 		return a.Base
 	}
@@ -221,7 +227,7 @@ func (a Ability) Requirement() AttackReq {
 // IsBasicAttack returns true if the ability corresponds to one of the default weapon attack actions.
 func (a Ability) IsBasicAttack() bool {
 	switch a.ID.Plain() {
-	case BasicMeleeAttack, BasicRangeAttack, BasicMagicAttack:
+	case BasicMeleeAttack, BasicRangeAttack, BasicMagicAttack, AdventureBite:
 		return true
 	}
 

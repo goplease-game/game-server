@@ -38,6 +38,14 @@ const (
 	AdventureHaste       ID = adventurePrefix + "haste"
 	AdventureShadowStep  ID = adventurePrefix + "shadow_step"
 
+	// Those of the weapons.
+	AdventureIdolihuSpin   ID = adventurePrefix + "idolihu_spin"
+	AdventureGangUp        ID = adventurePrefix + "gang_up"
+	AdventureEliminate     ID = adventurePrefix + "eliminate"
+	AdventurePiercingShot  ID = adventurePrefix + "piercing_shot"
+	AdventureHamstringShot ID = adventurePrefix + "hamstring_shot"
+	AdventureFireball      ID = adventurePrefix + "fireball"
+
 	AdventureUndyingWill    ID = adventurePrefix + "undying_will"
 	AdventureFrenzy         ID = adventurePrefix + "frenzy"
 	AdventureCoverFire      ID = adventurePrefix + "cover_fire"
@@ -47,6 +55,27 @@ const (
 	AdventureExecutioner    ID = adventurePrefix + "executioner"
 	AdventureBodyguard      ID = adventurePrefix + "bodyguard"
 	AdventureSteadyAim      ID = adventurePrefix + "steady_aim"
+
+	// Those of the foes: no hero has them.
+	AdventureBite            ID = adventurePrefix + "bite"
+	AdventureVenomousBite    ID = adventurePrefix + "venomous_bite"
+	AdventureGrapplingHook   ID = adventurePrefix + "grappling_hook"
+	AdventureCorpseExplosion ID = adventurePrefix + "corpse_explosion"
+
+	// Those of the last foes of the dungeon, made after none of the arena's.
+	AdventureBloodthirst ID = adventurePrefix + "bloodthirst"
+	AdventureDevour      ID = adventurePrefix + "devour"
+	AdventureRaiseDead   ID = adventurePrefix + "raise_dead"
+)
+
+// CreatureBite is no ability, but the picture and the effect of AdventureBite.
+const CreatureBite ID = "creature_bite"
+
+// Those of the abilities made after none of the arena's.
+const (
+	Bloodthirst ID = "bloodthirst"
+	Devour      ID = "devour"
+	RaiseDead   ID = "raise_dead"
 )
 
 // adventure holds every ability of the adventure.
@@ -199,6 +228,86 @@ var adventure = map[ID]Ability{
 		Effect:      Effect{AddAtk: 1},
 	},
 
+	AdventureIdolihuSpin: {
+		Base:           IdolihuSpin,
+		Type:           Skill,
+		Name:           "Idolihu Spin",
+		Description:    "Strikes all adjacent enemies in a single sweeping motion.[ Deals +{bonus} damage.]",
+		Cooldown:       2,
+		TargetMode:     TargetEnemies,
+		Activation:     Instant,
+		TargetsCorpses: true,
+		Area:           AreaCircle,
+		AreaRadius:     1,
+		DamageHint:     HintCurrentATK,
+	},
+	AdventureGangUp: {
+		Base:           GangUp,
+		Type:           Skill,
+		Name:           "Gang Up",
+		Description:    "Strikes an enemy. Deals +{bonus} damage if an ally is on the opposite side of it.",
+		Cooldown:       2,
+		Range:          1,
+		TargetMode:     TargetEnemies,
+		Activation:     SelectEnemy,
+		TargetsCorpses: true,
+		DamageHint:     "ATK/ATK+2",
+		Effect:         Effect{BonusDamage: 2},
+	},
+	AdventureEliminate: {
+		Base:           Eliminate,
+		Type:           Skill,
+		Name:           "Eliminate",
+		Description:    "Deals {damage} damage. If it kills the enemy, you may act again this turn.",
+		Cooldown:       2,
+		Range:          1,
+		TargetMode:     TargetEnemies,
+		Activation:     SelectEnemy,
+		TargetsCorpses: true,
+		DamageHint:     "3",
+		Effect:         Effect{DealDamage: 3, AddAP: 1},
+	},
+	AdventurePiercingShot: {
+		Base:           PiercingShot,
+		Type:           Skill,
+		Name:           "Piercing Shot",
+		Description:    "Deals {damage} damage to each enemy in a straight line up to {radius} long.",
+		Cooldown:       2,
+		TargetMode:     TargetEnemies,
+		Activation:     SelectAny,
+		TargetsCorpses: true,
+		Area:           AreaLine,
+		AreaRadius:     3,
+		DamageHint:     "3",
+		Effect:         Effect{DealDamage: 3},
+	},
+	AdventureHamstringShot: {
+		Base:           HamstringShot,
+		Type:           Skill,
+		Name:           "Hamstring Shot",
+		Description:    "Deals {damage} damage and keeps the target from moving for {turns}.",
+		Cooldown:       2,
+		Range:          3,
+		TargetMode:     TargetEnemies,
+		Activation:     SelectEnemy,
+		TargetsCorpses: true,
+		DamageHint:     "2",
+		Effect:         Effect{DealDamage: 2, ApplyStatus: status.Hamstrung},
+	},
+	AdventureFireball: {
+		Base: Fireball,
+		Type: Spell,
+		Name: "Fireball",
+		Description: "Hurls a fireball at a cell: full damage there and half of it to everyone around, " +
+			"friends and yourself too.[ Deals +{bonus} damage.]",
+		Cooldown:       3,
+		Range:          3,
+		Activation:     SelectAny,
+		TargetsCorpses: true,
+		AreaRadius:     1, // of the blast
+		DamageHint:     HintCurrentATK,
+	},
+
 	AdventureUndyingWill: {
 		Base:        UndyingWill,
 		Type:        Skill,
@@ -281,6 +390,84 @@ var adventure = map[ID]Ability{
 		Name:        "Steady Aim",
 		Description: "If you have not moved this turn, your basic attack deals +{bonus} damage.",
 		Effect:      Effect{BonusDamage: 1},
+	},
+
+	// The basic attack of a beast.
+	AdventureBite: {
+		Base:           BasicMeleeAttack,
+		Looks:          CreatureBite,
+		Type:           Skill,
+		Name:           "Bite",
+		Description:    "Sinks its teeth into a nearby enemy.",
+		Range:          1,
+		Activation:     SelectEnemy,
+		TargetsCorpses: true,
+		TargetMode:     TargetEnemies,
+		DamageHint:     HintCurrentATK,
+	},
+	AdventureVenomousBite: {
+		Base:        VenomBlade,
+		Type:        Skill,
+		Name:        "Venomous Bite",
+		Description: "Poisons an enemy for the biter's ATK[ +{more}]. At the start of each of its turns the poison deals its strength as damage, ignoring Shield, then weakens by 1. Reapplying keeps the stronger poison.",
+		Cooldown:    3,
+		Range:       1,
+		TargetMode:  TargetEnemies,
+		Activation:  SelectEnemy,
+		Effect:      Effect{ApplyStatus: status.Poisoned},
+	},
+	AdventureGrapplingHook: {
+		Base:           GrapplingHook,
+		Type:           Skill,
+		Name:           "Grappling Hook",
+		Description:    "Pulls any unit, friend, foe or corpse, up to 2 cells closer. An enemy also takes {damage} damage.",
+		Cooldown:       2,
+		Range:          3,
+		TargetMode:     TargetAny,
+		Activation:     SelectAnyUnit,
+		TargetsCorpses: true,
+		DamageHint:     "1",
+		Effect:         Effect{DealDamage: 1, Pull: 2},
+	},
+	AdventureCorpseExplosion: {
+		Base:           CorpseExplosion,
+		Type:           Spell,
+		Name:           "Corpse Explosion",
+		Description:    "Blows up a corpse: it is gone, and every enemy next to it takes {damage} damage.",
+		Cooldown:       2,
+		Range:          3,
+		TargetMode:     TargetCorpses,
+		Activation:     SelectAnyUnit,
+		TargetsCorpses: true,
+		AreaRadius:     1, // of the blast
+		DamageHint:     "3",
+		Effect:         Effect{DealDamage: 3},
+	},
+
+	AdventureBloodthirst: {
+		Looks:       Bloodthirst,
+		Type:        Skill,
+		IsPassive:   true,
+		Name:        "Bloodthirst",
+		Description: "Every hit restores half of the HP it takes[, and {heal} more].",
+	},
+	AdventureDevour: {
+		Looks:       Devour,
+		Type:        Skill,
+		IsPassive:   true,
+		Name:        "Devour",
+		Description: "At the start of its turn, eats a corpse within {radius}: restores {heal} HP and gains +{atk} Attack until the battle ends.",
+		AreaRadius:  2,
+		Effect:      Effect{HealHP: 6, AddAtk: 1},
+	},
+	AdventureRaiseDead: {
+		Looks:       RaiseDead,
+		Type:        Spell,
+		IsPassive:   true,
+		Name:        "Raise Dead",
+		Description: "At the start of its turn, brings the nearest fallen ally within {radius} back with half of their HP.",
+		Cooldown:    4,
+		AreaRadius:  4,
 	},
 }
 

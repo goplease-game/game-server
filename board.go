@@ -251,6 +251,11 @@ func (b *BoardCells) inRange(from HexCoord, rangeN int, keep func(*BoardCell) bo
 	return result
 }
 
+// inRows returns every cell there is, in the order of inRange.
+func (b *BoardCells) inRows() []*BoardCell {
+	return b.inRange(HexCoord{}, math.MaxInt, func(c *BoardCell) bool { return c != nil })
+}
+
 // newHexBoard builds the hexagonal cell matrix layout and establishes player safe zone restrictions.
 func newHexBoard(size int) Board {
 	b := Board{

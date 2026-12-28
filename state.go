@@ -63,9 +63,15 @@ type ApplyState struct {
 	AddStatusMeta map[string]any `json:"add_status_meta,omitempty"`
 	RemoveStatus  *status.Type   `json:"remove_status,omitempty"`
 
+	// Raised is set when a corpse is a living unit again, last in the queue, with nothing
+	// left of what it had on: see Arena.raise.
+	Raised bool `json:"raised,omitempty"`
+
 	SetStatusDuration map[status.Type]int `json:"set_status_duration,omitempty"`
 	// SetStatusValue is sent for a status stronger than it usually is.
 	SetStatusValue map[status.Type]int `json:"set_status_value,omitempty"`
+	// SetStatusGained is how much ATK a status has given by now, see status.Value.
+	SetStatusGained map[status.Type]int `json:"set_status_gained,omitempty"`
 
 	UseAbility *UseAbilityPayload `json:"use_ability,omitempty"`
 

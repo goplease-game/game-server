@@ -2,9 +2,11 @@ package bot
 
 import (
 	"math"
+	"slices"
 
 	"github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ability"
+	"github.com/goplease-game/game-server/ability/status"
 )
 
 type simAction struct {
@@ -27,18 +29,33 @@ func (b *Bot) simulateUnitTurn(u *game.Unit) *simAction {
 	if u.CurrentAP < 1 {
 		return nil
 	}
+	if u.HasStatus(status.Hamstrung) {
+		u.CurrentMP = 0 // the server says so only after it calls for the turn
+	}
+	if u.HasStatus(status.Disrupted) {
+		// It is refused all but its basic attack: play it as if it had no more.
+		all := u.Abilities
+		defer func() { u.Abilities = all }()
+		u.Abilities = slices.DeleteFunc(slices.Clone(all), func(id ability.ID) bool {
+			return ability.ByID(id).Kind() == ability.KindActive
+		})
+	}
 
 	if act := b.scenarioExecute(u); act != nil {
 		return act
 	}
 
 	for _, sc := range abilityScenarios {
-		if !u.HasAbility(sc.ability) {
+		if !u.HasAbility(own(u, sc.ability)) {
 			continue
 		}
-		if act := sc.play(b, u); act != nil {
+		if act := scenarioOf(u, sc)(b, u); act != nil {
 			return act
 		}
+	}
+
+	if act := b.scenarioHardHit(u); act != nil {
+		return act
 	}
 
 	if act := b.scenarioAttackBestTarget(u); act != nil {
@@ -65,6 +82,9 @@ func findBestPositionForAOE(
 	for _, cell := range reachable {
 		if cell.Unit != nil && cell.Unit.ID != u.ID {
 			continue
+		}
+		if _, ok := game.PathCost(u.PosVal(), cell.Coord, u.CurrentMP, *b.state.board); !ok {
+			continue // as far as that, but not on foot
 		}
 		score := scoreFn(b, u, cell.Coord, radius)
 		if score > bestScore {

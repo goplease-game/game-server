@@ -6,6 +6,7 @@ import (
 	"time"
 
 	game "github.com/goplease-game/game-server"
+	"github.com/goplease-game/game-server/ability"
 	"github.com/goplease-game/game-server/api"
 )
 
@@ -18,6 +19,12 @@ func (b *Bot) handleNewGame(data json.RawMessage) {
 
 	log.Printf("[bot] starting new game with %s", ng.Opponent)
 
+	b.look(&ng)
+	b.reply(api.ReadyToPlay, nil)
+}
+
+// look has the bot take in the match as ng tells of it.
+func (b *Bot) look(ng *game.NewGamePayload) {
 	b.state = &gameState{
 		board:  ng.Board,
 		player: ng.Player,
@@ -38,8 +45,6 @@ func (b *Bot) handleNewGame(data json.RawMessage) {
 			}
 		}
 	}
-
-	b.reply(api.ReadyToPlay, nil)
 }
 
 func (b *Bot) handleOpponentUnitPlaced(data json.RawMessage) {
@@ -63,7 +68,7 @@ func (b *Bot) handleOpponentUnitPlaced(data json.RawMessage) {
 }
 
 func (b *Bot) handlePlaceUnit() {
-	time.Sleep(replyDelay)
+	time.Sleep(b.Delay)
 
 	unit := b.pickRandomUnitFromHand()
 	if unit == nil {
@@ -93,7 +98,7 @@ func (b *Bot) handlePlayUnit(data json.RawMessage) {
 		return
 	}
 	b.playingUnitID = load.UnitID
-	time.Sleep(replyDelay)
+	time.Sleep(b.Delay)
 
 	u := b.unitByID(load.UnitID)
 	if u == nil {
@@ -114,7 +119,7 @@ func (b *Bot) handlePlayUnit(data json.RawMessage) {
 			UnitID: u.ID,
 			Coord:  *act.moveUnit,
 		})
-		time.Sleep(replyDelay)
+		time.Sleep(b.Delay)
 	}
 
 	if act.useAbility != nil {
@@ -123,7 +128,11 @@ func (b *Bot) handlePlayUnit(data json.RawMessage) {
 			AbilityID: act.useAbility.abilityID,
 			Target:    act.useAbility.target,
 		})
-		time.Sleep(replyDelay)
+		if act.useAbility.abilityID.Is(ability.ShadowStep) {
+			// Only the opponent is told where the unit is now.
+			b.placeUnitAt(u, *act.useAbility.target)
+		}
+		time.Sleep(b.Delay)
 	}
 
 	b.endTurn()
@@ -163,6 +172,9 @@ func (b *Bot) handleApplyState(data json.RawMessage) {
 		}
 		if st.RemoveCorpse {
 			b.removeCorpse(st.ToUnitID)
+		}
+		if st.Raised {
+			b.raiseUnit(st.ToUnitID)
 		}
 		if st.SetPhantomAP != nil {
 			b.state.player.PhantomAP = *st.SetPhantomAP

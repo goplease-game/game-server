@@ -17,11 +17,17 @@ func TestAdventureAbilitiesAreApart(t *testing.T) {
 		if ability.Exists(id) {
 			t.Errorf("%s can be taken in the arena", id)
 		}
-		if !ability.Exists(a.Base) || !id.Is(a.Base) || !id.Is(id) || a.Base.Is(id) {
-			t.Errorf("%s is not made after %s", id, a.Base)
-		}
 		if a.PerRound && a.Cooldown != 1 {
 			t.Errorf("%s is PerRound with Cooldown %d, want 1", id, a.Cooldown)
+		}
+		if a.Base == ability.Unknown { // of its own
+			if !id.Is(id) || a.Looks == ability.Unknown {
+				t.Errorf("%s has no looks: %+v", id, a)
+			}
+			continue
+		}
+		if !ability.Exists(a.Base) || !id.Is(a.Base) || !id.Is(id) || a.Base.Is(id) {
+			t.Errorf("%s is not made after %s", id, a.Base)
 		}
 		if a.IsPassive != ability.ByID(a.Base).IsPassive {
 			t.Errorf("%s and %s are not of one kind", id, a.Base)

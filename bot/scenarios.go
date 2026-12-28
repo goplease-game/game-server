@@ -73,7 +73,7 @@ func readyActives(e *game.Unit) (count int, worthy bool) {
 			continue
 		}
 		count++
-		worthy = worthy || slices.Contains(disruptWorthy, id)
+		worthy = worthy || slices.ContainsFunc(disruptWorthy, id.Is)
 	}
 
 	return count, worthy
@@ -83,7 +83,8 @@ func readyActives(e *game.Unit) (count int, worthy bool) {
 // has a healing or shielding one ready or at least two ready abilities.
 // Enemies disrupted already are left alone.
 func scenarioDisrupt(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Disrupt) {
+	id := own(u, ability.Disrupt)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -103,7 +104,7 @@ func scenarioDisrupt(b *Bot, u *game.Unit) *simAction {
 		if count <= best {
 			continue
 		}
-		if _, _, ok := findAbilityTarget(b, u, e, ability.Disrupt); ok {
+		if _, _, ok := findAbilityTarget(b, u, e, id); ok {
 			target, best = e, count
 		}
 	}
@@ -112,16 +113,17 @@ func scenarioDisrupt(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	moveTo, targetPos, _ := findAbilityTarget(b, u, target, ability.Disrupt)
+	moveTo, targetPos, _ := findAbilityTarget(b, u, target, id)
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.Disrupt, targetPos)
+	return b.simulateMoveAndUseAbility(u, moveTo, id, targetPos)
 }
 
 // scenarioVenomBlade poisons the best target, a shielded one first: the
 // poison goes past the shield. It does not poison a target whose poison is
 // as strong already.
 func scenarioVenomBlade(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.VenomBlade) {
+	id := own(u, ability.VenomBlade)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -130,7 +132,7 @@ func scenarioVenomBlade(b *Bot, u *game.Unit) *simAction {
 		if p, ok := e.Statuses[status.Poisoned]; ok && p.Duration >= u.CurrentAtk {
 			continue
 		}
-		if _, _, ok := findAbilityTarget(b, u, e, ability.VenomBlade); !ok {
+		if _, _, ok := findAbilityTarget(b, u, e, id); !ok {
 			continue
 		}
 		if target == nil || (e.CurrentShield > 0 && target.CurrentShield == 0) {
@@ -142,16 +144,17 @@ func scenarioVenomBlade(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	moveTo, targetPos, _ := findAbilityTarget(b, u, target, ability.VenomBlade)
+	moveTo, targetPos, _ := findAbilityTarget(b, u, target, id)
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.VenomBlade, targetPos)
+	return b.simulateMoveAndUseAbility(u, moveTo, id, targetPos)
 }
 
 // scenarioHaste walks towards the priority target, then hastes the unit or
 // an ally in range, melee units first. It runs only when the unit has nobody
 // to hit this turn: an attack is worth more.
 func scenarioHaste(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Haste) {
+	id := own(u, ability.Haste)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -170,7 +173,7 @@ func scenarioHaste(b *Bot, u *game.Unit) *simAction {
 		act = &simAction{}
 	}
 
-	hasteRange := ability.ByID(ability.Haste).Range
+	hasteRange := ability.ByID(id).Range
 	candidates := append(b.alliesInRange(u, hasteRange), u)
 
 	var target *game.Unit
@@ -191,7 +194,7 @@ func scenarioHaste(b *Bot, u *game.Unit) *simAction {
 	}
 
 	pos := target.PosVal()
-	act.useAbility = &useAbilityAction{abilityID: ability.Haste, target: &pos}
+	act.useAbility = &useAbilityAction{abilityID: id, target: &pos}
 
 	return act
 }
@@ -249,8 +252,9 @@ func (b *Bot) simulateAttackTarget(u *game.Unit, target *game.Unit) *simAction {
 }
 
 // scenarioStrike uses the ability on the priority target when it can reach it.
-func scenarioStrike(id ability.ID) scenario {
+func scenarioStrike(base ability.ID) scenario {
 	return func(b *Bot, u *game.Unit) *simAction {
+		id := own(u, base)
 		if !u.AbilityReady(id) {
 			return nil
 		}
@@ -297,11 +301,12 @@ func (b *Bot) weakAllies(u *game.Unit) []*game.Unit {
 // an ally with less base HP than the unit, to draw the attacks away from it.
 // The most wounded ally is covered first.
 func scenarioProvokeDefendWeakAllies(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Provoke) {
+	id := own(u, ability.Provoke)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	provokeRange := ability.ByID(ability.Provoke).Range
+	provokeRange := ability.ByID(id).Range
 	for _, ally := range b.weakAllies(u) {
 		for _, enemy := range b.rankedEnemies(u) {
 			if ally.PosVal().Distance(enemy.PosVal()) > 1 {
@@ -311,12 +316,12 @@ func scenarioProvokeDefendWeakAllies(b *Bot, u *game.Unit) *simAction {
 			if !ok {
 				continue
 			}
-			_, targetPos, ok := findAbilityTarget(b, u, enemy, ability.Provoke)
+			_, targetPos, ok := findAbilityTarget(b, u, enemy, id)
 			if !ok {
 				continue
 			}
 
-			return b.simulateMoveAndUseAbility(u, moveTo, ability.Provoke, targetPos)
+			return b.simulateMoveAndUseAbility(u, moveTo, id, targetPos)
 		}
 	}
 
@@ -326,28 +331,30 @@ func scenarioProvokeDefendWeakAllies(b *Bot, u *game.Unit) *simAction {
 // scenarioFortify activates Fortify if the unit can reach a position
 // where the ability covers 3 or more allies.
 func scenarioFortify(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Fortify) {
+	id := own(u, ability.Fortify)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	fortifyRadius := ability.ByID(ability.Fortify).AreaRadius
+	fortifyRadius := ability.ByID(id).AreaRadius
 	bestPos, allyCount := findBestPositionForAOE(b, u, fortifyRadius, countAlliesInRadius)
 	if allyCount < 3 {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, bestPos, ability.Fortify, bestPos)
+	return b.simulateMoveAndUseAbility(u, bestPos, id, bestPos)
 }
 
 // scenarioShieldBash stuns the hardest-hitting enemy the unit can reach,
 // when that enemy hits harder than the unit itself: taking its turn away is
 // worth more than the unit's own hit. Stunned enemies are left alone.
 func scenarioShieldBash(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.ShieldBash) {
+	id := own(u, ability.ShieldBash)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	bashRange := ability.ByID(ability.ShieldBash).Range
+	bashRange := ability.ByID(id).Range
 
 	var threat *game.Unit
 	var from game.HexCoord
@@ -372,13 +379,14 @@ func scenarioShieldBash(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, from, ability.ShieldBash, threat.PosVal())
+	return b.simulateMoveAndUseAbility(u, from, id, threat.PosVal())
 }
 
 // scenarioProvoke uses Provoke when the priority target is unreachable,
 // other abilities are on cooldown, and the ability hits at least one enemy.
 func scenarioProvoke(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Provoke) {
+	id := own(u, ability.Provoke)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -392,24 +400,25 @@ func scenarioProvoke(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	provokeRange := ability.ByID(ability.Provoke).Range
+	provokeRange := ability.ByID(id).Range
 	enemy := findClosestReachableEnemy(b, u, provokeRange)
 	if enemy == nil {
 		return nil
 	}
 
-	moveTo, targetPos, ok := findAbilityTarget(b, u, enemy, ability.Provoke)
+	moveTo, targetPos, ok := findAbilityTarget(b, u, enemy, id)
 	if !ok {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.Provoke, targetPos)
+	return b.simulateMoveAndUseAbility(u, moveTo, id, targetPos)
 }
 
 // scenarioBattleCry uses Battle Cry if an enemy is within 2 cells
 // and at least two allies are affected by the AoE.
 func scenarioBattleCry(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.BattleCry) {
+	id := own(u, ability.BattleCry)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -425,24 +434,25 @@ func scenarioBattleCry(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	battleCryRadius := ability.ByID(ability.BattleCry).AreaRadius
+	battleCryRadius := ability.ByID(id).AreaRadius
 	bestPos, allyCount := findBestPositionForAOE(b, u, battleCryRadius, countAlliesInRadius)
 
 	if allyCount < 2 {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, bestPos, ability.BattleCry, bestPos)
+	return b.simulateMoveAndUseAbility(u, bestPos, id, bestPos)
 }
 
 // scenarioPurge uses Purge to cleanse Rallied or Temporal Anchor from the
 // best enemy target that has one.
 func scenarioPurge(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Purge) {
+	id := own(u, ability.Purge)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	purgeRange := ability.ByID(ability.Purge).Range
+	purgeRange := ability.ByID(id).Range
 
 	var target *game.Unit
 	for _, e := range b.rankedEnemies(u) {
@@ -459,12 +469,12 @@ func scenarioPurge(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	moveTo, targetPos, ok := findAbilityTarget(b, u, target, ability.Purge)
+	moveTo, targetPos, ok := findAbilityTarget(b, u, target, id)
 	if !ok {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.Purge, targetPos)
+	return b.simulateMoveAndUseAbility(u, moveTo, id, targetPos)
 }
 
 // scenarioTranslocationRescueAlly swaps the most wounded ally that an enemy
@@ -508,7 +518,8 @@ func scenarioTranslocationRescueAlly(b *Bot, u *game.Unit) *simAction {
 // cannot be pushed (a wall, the board edge or a unit behind it): only then
 // does it deal its bonus damage.
 func scenarioPowerPush(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.PowerPush) {
+	id := own(u, ability.PowerPush)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -517,7 +528,7 @@ func scenarioPowerPush(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	moveTo, ok := b.findAttackPosition(u, target, ability.ByID(ability.PowerPush).Range)
+	moveTo, ok := b.findAttackPosition(u, target, ability.ByID(id).Range)
 	if !ok {
 		return nil
 	}
@@ -530,14 +541,15 @@ func scenarioPowerPush(b *Bot, u *game.Unit) *simAction {
 		return nil // save the cooldown: a plain push is not worth it
 	}
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.PowerPush, target.PosVal())
+	return b.simulateMoveAndUseAbility(u, moveTo, id, target.PosVal())
 }
 
 // scenarioIdolihuSpin uses IDOLIHU! Spin when the priority target
 // falls within the spin's area of effect and at least 2 enemies are in range.
 // With only one target, a basic attack is preferred to avoid wasting the cooldown.
 func scenarioIdolihuSpin(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.IdolihuSpin) {
+	id := own(u, ability.IdolihuSpin)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -546,7 +558,7 @@ func scenarioIdolihuSpin(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	spinRadius := ability.ByID(ability.IdolihuSpin).AreaRadius
+	spinRadius := ability.ByID(id).AreaRadius
 	moveTo, ok := b.findAttackPosition(u, target, spinRadius)
 	if !ok {
 		return nil
@@ -557,12 +569,13 @@ func scenarioIdolihuSpin(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.IdolihuSpin, moveTo)
+	return b.simulateMoveAndUseAbility(u, moveTo, id, moveTo)
 }
 
 // scenarioHuntersMark marks the priority target unless it is marked already.
 func scenarioHuntersMark(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.HuntersMark) {
+	id := own(u, ability.HuntersMark)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -574,18 +587,19 @@ func scenarioHuntersMark(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	moveTo, targetPos, ok := findAbilityTarget(b, u, target, ability.HuntersMark)
+	moveTo, targetPos, ok := findAbilityTarget(b, u, target, id)
 	if !ok {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, moveTo, ability.HuntersMark, targetPos)
+	return b.simulateMoveAndUseAbility(u, moveTo, id, targetPos)
 }
 
 // scenarioShadowStep teleports next to the priority target whenever
 // Shadow Step is ready.
 func scenarioShadowStep(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.ShadowStep) {
+	id := own(u, ability.ShadowStep)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
@@ -594,14 +608,14 @@ func scenarioShadowStep(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	shadowStepRange := ability.ByID(ability.ShadowStep).Range
+	shadowStepRange := ability.ByID(id).Range
 	dest, ok := b.findFreeCellAdjacentTo(u, target, shadowStepRange)
 	if !ok {
 		return nil
 	}
 
 	// The teleport starts from where the unit stands.
-	return b.simulateMoveAndUseAbility(u, u.PosVal(), ability.ShadowStep, dest)
+	return b.simulateMoveAndUseAbility(u, u.PosVal(), id, dest)
 }
 
 // =============================================================================
@@ -678,26 +692,28 @@ func scenarioEqualize(b *Bot, u *game.Unit) *simAction {
 // scenarioHeal heals the most wounded ally (or self) within range.
 // Skipped if all friendly units are at full HP.
 func scenarioHeal(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Heal) {
+	id := own(u, ability.Heal)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	healRange := ability.ByID(ability.Heal).Range
+	healRange := ability.ByID(id).Range
 	target := b.mostWoundedAllyInRange(u, healRange)
 	if target == nil {
 		return nil
 	}
 
-	return b.simulateUseAbility(u, ability.Heal, target.PosVal())
+	return b.simulateUseAbility(u, id, target.PosVal())
 }
 
 // scenarioPurify prioritizes cleansing Hunter's Mark from teammates.
 func scenarioPurify(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Purify) {
+	id := own(u, ability.Purify)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	purifyRange := ability.ByID(ability.Purify).Range
+	purifyRange := ability.ByID(id).Range
 	candidates := append(b.alliesInRange(u, purifyRange), u)
 
 	var target *game.Unit
@@ -717,5 +733,5 @@ func scenarioPurify(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	return b.simulateUseAbility(u, ability.Purify, target.PosVal())
+	return b.simulateUseAbility(u, id, target.PosVal())
 }

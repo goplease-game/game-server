@@ -25,6 +25,8 @@ func init() {
 		},
 		onTurnStart: []onTurnStartHandler{
 			useFocusFieldAbility,
+			useDevourAbility,
+			useRaiseDeadAbility,
 			recalculateFrenzyAbility,
 			handleOnTurnStartStatuses,
 			handleImpatience,
@@ -260,7 +262,7 @@ func useFocusFieldAbility(a *Arena, unit *Unit) (st ApplyStates) {
 		}
 
 		var abUsed bool
-		for abID, cd := range unit.Cooldowns {
+		for abID, cd := range inOrder(unit.Cooldowns) {
 			if ability.ByID(abID).IsPassive {
 				continue
 			}

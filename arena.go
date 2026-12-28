@@ -197,7 +197,7 @@ func (a *Arena) FinalizeStats(now time.Time) {
 	}
 }
 
-// CheckGameOver returns the loser's array index if one side has no living units left, or -1 if the game continues.
+// CheckGameOver returns the loser's array index if one side has no living units left but pets, or -1 if the game continues.
 // With LoseOnFirstDeath the first player loses once any of their units is dead.
 // With WinAfterRounds the second player loses once that many rounds are over.
 // In an endless run only the first player can lose.
@@ -217,7 +217,7 @@ func (a *Arena) CheckGameOver() int {
 
 		hasAlive := false
 		for _, u := range a.UnitsQueue {
-			if u.OwnerID == p.ID && !u.IsDead {
+			if u.OwnerID == p.ID && !u.IsDead && !u.Pet {
 				hasAlive = true
 				break
 			}
@@ -403,7 +403,7 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 	}
 
 	// Decrease status durations
-	for t, sv := range u.Statuses {
+	for t, sv := range inOrder(u.Statuses) {
 		h, ok := statusHandlers[t]
 		if ok && h != nil && h.onTurnEnd != nil {
 			state.With(h.onTurnEnd(a, u, sv))
@@ -430,7 +430,7 @@ func (a *Arena) EndTurn(playerID ds.ID) (state ApplyStates, err error) {
 	}
 
 	// Reduce ability cooldowns. Per-round ones wait for the next round.
-	for abID, cd := range u.Cooldowns {
+	for abID, cd := range inOrder(u.Cooldowns) {
 		if ability.ByID(abID).PerRound {
 			continue
 		}
@@ -557,7 +557,7 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 // again. It is called when a new round starts.
 func (a *Arena) ResetRoundCooldowns() (state ApplyStates) {
 	for _, u := range a.UnitsQueue {
-		for abID, cd := range u.Cooldowns {
+		for abID, cd := range inOrder(u.Cooldowns) {
 			if cd <= 0 || !ability.ByID(abID).PerRound {
 				continue
 			}
@@ -613,7 +613,9 @@ func (a *Arena) DealDamageToUnit(source, target *Unit, val int) (state ApplyStat
 		return state
 	}
 
+	taken := min(val, target.CurrentHP)
 	state.With(a.takeHP(source, target, val))
+	state.With(useBloodthirstAbility(a, source, taken))
 
 	return state
 }
@@ -642,7 +644,7 @@ func (a *Arena) DamageCorpse(corpse *Unit, val int) (state ApplyStates) {
 
 // DecayCorpses takes 1 HP from every corpse on the board. Called at the start of every round.
 func (a *Arena) DecayCorpses() (state ApplyStates) {
-	for _, c := range a.Board.Cells {
+	for _, c := range a.Board.Cells.inRows() {
 		if c != nil && c.Unit != nil && c.Unit.IsDead {
 			state.With(a.DamageCorpse(c.Unit, 1))
 		}
@@ -826,7 +828,7 @@ func (a *Arena) ValidateAbilityUse(caster *Unit, ab ability.Ability, targetAt *H
 		return abilityErr(ab.ID, ErrAbilityIsPassive)
 	}
 
-	for t, sv := range caster.Statuses {
+	for t, sv := range inOrder(caster.Statuses) {
 		h := statusHandlers[t]
 		if h == nil || h.validateAbilityTarget == nil {
 			continue
@@ -1079,7 +1081,7 @@ func (a *Arena) snapshotParties() {
 	for _, p := range a.Players {
 		units := slices.Clone(p.Units)
 		if a.Board != nil {
-			for _, c := range a.Board.Cells {
+			for _, c := range a.Board.Cells.inRows() {
 				if c != nil && c.Unit != nil && c.Unit.OwnerID == p.ID {
 					units = append(units, c.Unit)
 				}

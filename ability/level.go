@@ -76,6 +76,9 @@ func atEachLevel() map[ID]Ability {
 			ab, base = abilities[id], id
 			ab.Base = id
 		}
+		if base == Unknown {
+			base = id
+		}
 		ab.Tags = tags[base]
 		text := ab.Description
 		for n := 1; n <= MaxLevel; n++ {
@@ -86,6 +89,9 @@ func atEachLevel() map[ID]Ability {
 			all[ab.ID] = ab
 			if n == 1 && ok {
 				ab.ID = id
+				if ab.IsBasicAttack() {
+					ab.Level = 0 // without a level it has none, as those of the arena
+				}
 				all[id] = ab
 			}
 		}
@@ -102,6 +108,8 @@ func damageHint(ab *Ability) string {
 		return fmt.Sprintf("%d/%d", ef.DealDamage, ef.DealAltDamage)
 	case ef.DealDamage > 0:
 		return strconv.Itoa(ef.DealDamage)
+	case strings.Contains(ab.DamageHint, "/"): // the bonus is there at times, as with Gang Up
+		return fmt.Sprintf("%s/%s+%d", HintCurrentATK, HintCurrentATK, ef.BonusDamage)
 	case strings.HasPrefix(ab.DamageHint, HintCurrentATK) && ef.BonusDamage > 0:
 		return fmt.Sprintf("%s+%d", HintCurrentATK, ef.BonusDamage)
 	}

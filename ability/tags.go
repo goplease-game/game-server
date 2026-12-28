@@ -69,6 +69,10 @@ var tags = map[ID][]Tag{
 	GrapplingHook:   {TagControl, TagDamage},
 	CorpseExplosion: {TagDamage},
 	Fireball:        {TagDamage},
+
+	AdventureBloodthirst: {TagHeal},
+	AdventureDevour:      {TagHeal, TagBuff},
+	AdventureRaiseDead:   {TagHeal},
 }
 
 // HasTag reports whether the ability has tag t.
