@@ -9,3 +9,14 @@ func Registered() []ID {
 
 	return ids
 }
+
+// RegisteredAdventure lists every ability of the adventure, in no particular
+// order.
+func RegisteredAdventure() []ID {
+	ids := make([]ID, 0, len(adventure))
+	for id := range adventure {
+		ids = append(ids, id)
+	}
+
+	return ids
+}

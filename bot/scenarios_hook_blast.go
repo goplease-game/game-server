@@ -12,16 +12,17 @@ import (
 // it. One enemy is enough only when the blast hits harder than the unit's
 // own attack: otherwise the unit is better off hitting.
 func scenarioCorpseExplosion(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.CorpseExplosion) {
+	id := own(u, ability.CorpseExplosion)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	ab := ability.ByID(ability.CorpseExplosion)
+	ab := ability.ByID(id)
 
 	var corpse *game.Unit
 	var from game.HexCoord
 	best := 0
-	for _, c := range b.state.board.Cells {
+	for _, c := range b.cells() {
 		if c.Unit == nil || !c.Unit.IsDead {
 			continue
 		}
@@ -40,17 +41,18 @@ func scenarioCorpseExplosion(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	return b.simulateMoveAndUseAbility(u, from, ability.CorpseExplosion, corpse.PosVal())
+	return b.simulateMoveAndUseAbility(u, from, id, corpse.PosVal())
 }
 
 // scenarioHookRescue pulls a wounded ally away from the enemies next to it,
 // the most wounded first. The ally must end up with no enemy next to it.
 func scenarioHookRescue(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.GrapplingHook) {
+	id := own(u, ability.GrapplingHook)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	ab := ability.ByID(ability.GrapplingHook)
+	ab := ability.ByID(id)
 	for _, a := range b.mostWoundedFirst(b.alliesInRange(u, ab.Range)) {
 		if a.ID == u.ID || a.CurrentHP*2 > a.BaseHP || !b.nextToEnemy(a, a.PosVal()) {
 			continue
@@ -60,7 +62,7 @@ func scenarioHookRescue(b *Bot, u *game.Unit) *simAction {
 			continue
 		}
 
-		return b.simulateUseAbility(u, ability.GrapplingHook, a.PosVal())
+		return b.simulateUseAbility(u, id, a.PosVal())
 	}
 
 	return nil
@@ -70,13 +72,14 @@ func scenarioHookRescue(b *Bot, u *game.Unit) *simAction {
 // bot's melee units, so they can hit it on their turn. Enemies already next
 // to an ally are left where they are.
 func scenarioHookIntoMelee(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.GrapplingHook) {
+	id := own(u, ability.GrapplingHook)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	ab := ability.ByID(ability.GrapplingHook)
+	ab := ability.ByID(id)
 	for _, e := range b.targets(u) {
-		if u.PosVal().Distance(e.PosVal()) > ab.Range || b.nextToAlly(u, e) {
+		if !b.canAim(u.PosVal(), e.PosVal(), ab.Range) || b.nextToAlly(u, e) {
 			continue
 		}
 		dest := b.state.board.PullDestination(e.PosVal(), u.PosVal(), ab.Effect.Pull)
@@ -84,7 +87,7 @@ func scenarioHookIntoMelee(b *Bot, u *game.Unit) *simAction {
 			continue
 		}
 
-		return b.simulateUseAbility(u, ability.GrapplingHook, e.PosVal())
+		return b.simulateUseAbility(u, id, e.PosVal())
 	}
 
 	return nil
@@ -130,19 +133,21 @@ func (b *Bot) mostWoundedFirst(units []*game.Unit) []*game.Unit {
 // side, the unit included. It throws only when that beats the unit's basic
 // attack and kills no ally.
 func scenarioFireball(b *Bot, u *game.Unit) *simAction {
-	if !u.AbilityReady(ability.Fireball) {
+	id := own(u, ability.Fireball)
+	if !u.AbilityReady(id) {
 		return nil
 	}
 
-	ab := ability.ByID(ability.Fireball)
+	ab := ability.ByID(id)
 
 	var best *game.HexCoord
-	bestScore := u.CurrentAtk
-	for center := range b.state.board.Cells {
-		if u.PosVal().Distance(center) > ab.Range {
+	bestScore := b.basicDamage(u)
+	for _, cell := range b.cells() {
+		center := cell.Coord
+		if !b.canAim(u.PosVal(), center, ab.Range) {
 			continue
 		}
-		score, ok := b.fireballScore(u, center, ab.AreaRadius)
+		score, ok := b.fireballScore(u, center, u.CurrentAtk+ab.Effect.BonusDamage, ab.AreaRadius)
 		if ok && score > bestScore {
 			best, bestScore = &center, score
 		}
@@ -152,13 +157,13 @@ func scenarioFireball(b *Bot, u *game.Unit) *simAction {
 		return nil
 	}
 
-	return b.simulateUseAbility(u, ability.Fireball, *best)
+	return b.simulateUseAbility(u, id, *best)
 }
 
-// fireballScore is the damage u's fireball at center does to enemies minus
+// fireballScore is the damage u's fireball of atk at center does to enemies minus
 // the damage to u's side. ok is false when it would kill one of u's units.
-func (b *Bot) fireballScore(u *game.Unit, center game.HexCoord, radius int) (score int, ok bool) {
-	splash := max(1, u.CurrentAtk/2)
+func (b *Bot) fireballScore(u *game.Unit, center game.HexCoord, atk, radius int) (score int, ok bool) {
+	splash := max(1, atk/2)
 	for _, c := range b.state.board.Cells.InRangeHavingUnit(center, radius) {
 		t := c.Unit
 		if !t.Alive() {
@@ -166,7 +171,7 @@ func (b *Bot) fireballScore(u *game.Unit, center game.HexCoord, radius int) (sco
 		}
 		dmg := splash
 		if t.PosVal() == center {
-			dmg = u.CurrentAtk
+			dmg = atk
 		}
 		if t.IsEnemy(u) {
 			score += min(dmg, effectiveHP(t))

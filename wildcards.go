@@ -38,7 +38,7 @@ func validateHasteTarget(target *Unit) error {
 // A new poison keeps the stronger of the two.
 var poisonedSH = &statusHandler{
 	mutate: func(_ *Arena, v *status.Value, from, to *Unit) {
-		v.Duration = max(from.CurrentAtk, 1)
+		v.Duration += max(from.CurrentAtk, 1) - 1 // a poison's own is 1
 		v.Meta = map[string]any{metaPoisoner: from.ID}
 
 		if old, ok := to.Statuses[status.Poisoned]; ok && old.Duration >= v.Duration {
@@ -104,24 +104,36 @@ var disruptedSH = &statusHandler{
 // executionerBonus is the extra damage source deals to target with
 // Executioner: a hit on an enemy at half HP or lower.
 func executionerBonus(source, target *Unit, val int) int {
-	if source == nil || val <= 0 || !source.HasAbility(ability.Executioner) || !source.IsEnemy(target) {
+	if source == nil || val <= 0 || !source.IsEnemy(target) {
 		return 0
 	}
 	if target.CurrentHP*2 > target.BaseHP {
 		return 0
 	}
 
-	return ability.ByID(ability.Executioner).Effect.BonusDamage
+	ab, ok := source.Passive(ability.Executioner)
+	if !ok {
+		return 0
+	}
+	source.noteUse(ab.ID)
+
+	return ab.Effect.BonusDamage
 }
 
 // steadyAimBonus is the extra damage of u's basic attack with Steady Aim:
 // when u has not moved this turn.
 func steadyAimBonus(u *Unit) int {
-	if !u.HasAbility(ability.SteadyAim) || u.movedThisTurn {
+	if u.movedThisTurn {
 		return 0
 	}
 
-	return ability.ByID(ability.SteadyAim).Effect.BonusDamage
+	ab, ok := u.Passive(ability.SteadyAim)
+	if !ok {
+		return 0
+	}
+	u.noteUse(ab.ID)
+
+	return ab.Effect.BonusDamage
 }
 
 // useBodyguardAbility is called as the unit ends its turn. It reports whether
@@ -132,10 +144,9 @@ func useBodyguardAbility(a *Arena, unit *Unit) (st ApplyStates, guarded bool) {
 		return
 	}
 
-	id := ability.Bodyguard
-	ab := ability.ByID(id)
-
-	for _, u := range a.AlliesInRangeHavingAbility(unit, ab.Range, id) {
+	for _, u := range a.AlliesReachingWith(unit, ability.Bodyguard) {
+		ab, _ := u.Passive(ability.Bodyguard)
+		id := ab.ID
 		if u.ID == unit.ID { // a bodyguard does not guard itself
 			continue
 		}
@@ -143,6 +154,7 @@ func useBodyguardAbility(a *Arena, unit *Unit) (st ApplyStates, guarded bool) {
 			continue
 		}
 
+		u.noteUse(id)
 		st.ToAll(ApplyState{UseAbility: new(UseAbilityPayload{
 			UnitID:    u.ID,
 			AbilityID: id,

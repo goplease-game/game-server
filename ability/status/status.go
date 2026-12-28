@@ -54,6 +54,8 @@ type Value struct {
 	Value    int            `json:"value"`
 	Status   *Status        `json:"status"`
 	Meta     map[string]any `json:"meta"`
+	// Gained is how much ATK the status has given so far, for one that gives Value each turn.
+	Gained int `json:"gained,omitempty"`
 }
 
 // IsPositive reports whether the value's status has a positive alignment.
@@ -114,7 +116,7 @@ var hamstrungStatus = &Status{
 // markedStatus is the static definition for the Marked status.
 var markedStatus = &Status{
 	Name:         "Marked",
-	Description:  "Takes +1 damage from attacks. The unit that kills this unit permanently gains +1 Attack.",
+	Description:  "Takes +1 damage from attacks. The unit that kills this unit gains +1 Attack for the rest of the battle.",
 	Duration:     Permanent,
 	InitialValue: 1,
 	Type:         Marked,
@@ -152,7 +154,7 @@ var provokingStatus = &Status{
 // ralliedStatus is the static definition for the Rallied status.
 var ralliedStatus = &Status{
 	Name:         "Rallied",
-	Description:  "+1 Attack. Attacking an enemy makes this bonus permanent.",
+	Description:  "+1 Attack. Attacking an enemy keeps this bonus for the rest of the battle.",
 	Duration:     1,
 	InitialValue: 1,
 	Type:         Rallied,

@@ -22,6 +22,8 @@ const (
 	YouLoseAction           Action = "you_lose"
 	SurrenderAction         Action = "surrender"
 	OppSurrenderedAction    Action = "opponent_surrendered"
+	// EscapedAction ends a battle of the adventure the party got away from.
+	EscapedAction           Action = "escaped"
 	OppDisconnectedAction   Action = "opp_disconnected"
 	ActivityAction          Action = "activity"
 	RejoinMatchAction       Action = "rejoin_match"
@@ -29,6 +31,8 @@ const (
 	CancelMatchAction       Action = "cancel_match"
 	MatchCancelledAction    Action = "match_canceled"
 	UseAbilityAction        Action = "use_ability"
+	// UseItemAction has the acting unit use the item it carries.
+	UseItemAction           Action = "use_item"
 	ErrorAction             Action = "error"
 	ActiveUnitChangedAction Action = "active_unit_changed"
 

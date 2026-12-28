@@ -78,11 +78,18 @@ const (
 // Ability defines the complete configuration, combat rules, and metadata of a game ability.
 type Ability struct {
 	ID        ID   `json:"id"`
+	// Base is the arena's ability this one is made after, "" for the arena's
+	// own. It has that one's picture and effect, and its handler if it has
+	// none of its own.
+	Base      ID   `json:"base,omitempty"`
 	Type      Type `json:"type"`
 	IsPassive bool `json:"is_passive"`
 	// AttackReq limits the ability to melee or ranged units.
 	// Empty means any unit can take it, see Requirement.
 	AttackReq   AttackReq `json:"attack_req,omitempty"`
+	// Level is the level of an ability that has them, 1 to MaxLevel; 0 for the
+	// arena's own.
+	Level       int       `json:"level,omitempty"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Cooldown    int       `json:"cooldown"`
@@ -103,6 +110,9 @@ type Ability struct {
 	// both friendly and enemy, regardless of TargetMode.
 	TargetsCorpses bool `json:"targets_corpses"`
 
+	// Looks is what its picture and effect are found by, if they are not those of Base.
+	Looks ID `json:"-"`
+
 	// Tags say what the ability does, see Tag. Filled in by ByID.
 	Tags []Tag `json:"tags,omitempty"`
 
@@ -122,27 +132,34 @@ type Effect struct {
 	// Pull is how many cells the target is pulled towards the caster.
 	Pull        int         `json:"pull"`
 	ApplyStatus status.Type `json:"apply_status"`
+	// StatusValue is how much stronger than usual the status is, StatusTurns how
+	// much longer it lasts.
+	StatusValue int `json:"status_value,omitempty"`
+	StatusTurns int `json:"status_turns,omitempty"`
 }
 
-// ByID retrieves an Ability by its identifier from the global register.
+// ByID retrieves an Ability by its identifier, from the arena's register or
+// the adventure's; one of those may be at a level, see AtLevel.
 // It populates and returns the Ability with the requested ID embedded.
 func ByID(id ID) Ability {
 	s, ok := abilities[id]
 	if ok {
 		s.ID = id
 		s.Tags = tags[id]
+
+		return s
 	}
 
-	return s
+	return leveled[id]
 }
 
-// Exists reports whether id is a registered ability.
+// Exists reports whether id is a registered ability of the arena.
 func Exists(id ID) bool {
 	_, ok := abilities[id]
 	return ok
 }
 
-// All returns every registered ability in catalog order: basic attacks
+// All returns every registered ability of the arena in catalog order: basic attacks
 // first, then the rest grouped as they were designed.
 func All() []Ability {
 	all := make([]Ability, len(catalogOrder))
@@ -165,6 +182,25 @@ var catalogOrder = []ID{
 	Heal, Equalize, Purify, BottomlessVial,
 	VenomBlade, Haste, Disrupt, Executioner, Bodyguard, SteadyAim,
 	GrapplingHook, CorpseExplosion, Fireball,
+}
+
+// Picture returns the ability whose picture and effect this one has: its
+// Looks, its Base, or itself.
+func (a Ability) Picture() ID {
+	if a.Looks != Unknown {
+		return a.Looks
+	}
+	if a.Base != Unknown {
+		return a.Base
+	}
+
+	return a.ID
+}
+
+// Reach returns how many cells away a passive works: its range or, for one
+// that works all round, its radius.
+func (a Ability) Reach() int {
+	return max(a.Range, a.AreaRadius)
 }
 
 // Kind returns which unit slot the ability fits.
@@ -190,8 +226,8 @@ func (a Ability) Requirement() AttackReq {
 
 // IsBasicAttack returns true if the ability corresponds to one of the default weapon attack actions.
 func (a Ability) IsBasicAttack() bool {
-	switch a.ID {
-	case BasicMeleeAttack, BasicRangeAttack, BasicMagicAttack:
+	switch a.ID.Plain() {
+	case BasicMeleeAttack, BasicRangeAttack, BasicMagicAttack, AdventureBite:
 		return true
 	}
 

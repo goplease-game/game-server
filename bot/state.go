@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"math"
-	"math/rand/v2"
 
 	game "github.com/goplease-game/game-server"
 	"github.com/goplease-game/game-server/ability"
@@ -34,7 +33,7 @@ func (b *Bot) pickRandomUnitFromHand() *game.Unit {
 		return nil
 	}
 
-	idx := rand.IntN(count) //nolint:gosec
+	idx := b.rng.IntN(count)
 	pickedUnit := units[idx]
 
 	units[idx] = units[count-1]
@@ -73,14 +72,14 @@ func (b *Bot) unitAt(at game.HexCoord) *game.Unit {
 
 func (b *Bot) randomUnoccupiedSafeZonePos() (pos game.HexCoord, err error) {
 	var empty []game.HexCoord
-	for coord, cell := range b.state.board.Cells {
+	for _, cell := range b.cells() {
 		if !cell.IsSafeZone {
 			continue
 		}
 		if cell.Unit != nil {
 			continue
 		}
-		empty = append(empty, coord)
+		empty = append(empty, cell.Coord)
 	}
 
 	if len(empty) == 0 {
@@ -88,7 +87,7 @@ func (b *Bot) randomUnoccupiedSafeZonePos() (pos game.HexCoord, err error) {
 		return
 	}
 
-	return empty[rand.IntN(len(empty))], nil //nolint:gosec
+	return empty[b.rng.IntN(len(empty))], nil
 }
 
 // unitByID looks up a unit in the current turn queue by its unique ID.
@@ -126,6 +125,20 @@ func (b *Bot) removeCorpse(id ds.ID) {
 	}
 }
 
+// raiseUnit has a corpse live again, last in the queue.
+func (b *Bot) raiseUnit(id ds.ID) {
+	u := b.corpseByID(id)
+	if u == nil {
+		log.Printf("[bot] raiseUnit: corpse %s not found", id)
+		return
+	}
+
+	u.IsDead = false
+	u.CurrentShield, u.CurrentAP, u.CurrentMP = 0, u.BaseAP, u.BaseMP
+	u.Statuses, u.Cooldowns = nil, nil
+	b.state.queue = append(b.state.queue, u)
+}
+
 func (b *Bot) moveUnit(unitID ds.ID, to game.HexCoord) {
 	u := b.unitByID(unitID)
 	if u == nil {
@@ -159,8 +172,8 @@ func (b *Bot) killUnit(unitID ds.ID) {
 // findAttackPosition finds the optimal reachable cell from which unit `u`
 // can attack the `target` unit within the specified `attackRange`.
 func (b *Bot) findAttackPosition(u *game.Unit, target *game.Unit, attackRange int) (game.HexCoord, bool) {
-	// If the target is already within attack range from the current position, stay put.
-	if u.PosVal().Distance(target.PosVal()) <= attackRange {
+	// If the target is already within attack range and in sight from the current position, stay put.
+	if b.canAim(u.PosVal(), target.PosVal(), attackRange) {
 		return u.PosVal(), true
 	}
 
@@ -180,8 +193,8 @@ func (b *Bot) findAttackPosition(u *game.Unit, target *game.Unit, attackRange in
 			continue
 		}
 
-		// Check if the target is within the ability's range from this specific hex.
-		if coord.Distance(target.PosVal()) <= attackRange {
+		// Check if the target is within the ability's range, and in sight, from this specific hex.
+		if b.canAim(coord, target.PosVal(), attackRange) {
 			moveDist := u.PosVal().Distance(coord)
 			if moveDist < bestDist {
 				bestDist = moveDist
@@ -201,7 +214,7 @@ func (b *Bot) randomReachableCell(u *game.Unit) *game.HexCoord {
 		return nil
 	}
 
-	cell := cells[rand.IntN(len(cells))] //nolint:gosec
+	cell := cells[b.rng.IntN(len(cells))]
 	return &cell
 }
 
@@ -214,6 +227,11 @@ func (b *Bot) enemies(of *game.Unit) []*game.Unit {
 	}
 
 	return enemies
+}
+
+// cells returns the cells of the board, always in the same order.
+func (b *Bot) cells() []*game.BoardCell {
+	return b.state.board.Cells.InRange(game.HexCoord{}, math.MaxInt)
 }
 
 func (b *Bot) cellAt(at game.HexCoord) *game.BoardCell {
@@ -272,7 +290,7 @@ func (b *Bot) estimateAbilityDamage(u *game.Unit, abilityID ability.ID) int {
 	}
 
 	if ab.IsBasicAttack() {
-		return u.CurrentAtk
+		return u.CurrentAtk + ab.Effect.BonusDamage
 	}
 
 	if ab.DamageHint == ability.HintCurrentATK {

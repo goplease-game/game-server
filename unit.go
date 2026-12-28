@@ -53,8 +53,29 @@ type Unit struct {
 
 	IsOpponent bool `json:"is_opponent"`
 	IsDead     bool `json:"is_dead"`
+	// Pet is whether the unit fights for its owner as it likes: they do not command it, and it
+	// does not fight on without their others.
+	Pet bool `json:"pet,omitempty"`
 
 	PhantomAPUsedThisTurn int `json:"phantom_ap_used_this_turn"`
+
+	// Item is what the unit carries to use in the battle, nil if nothing.
+	Item *Item `json:"item,omitempty"`
+
+	// ItemUsedThisTurn is set once the unit has used an item in its turn: it
+	// may carry another by then, for the next turn.
+	ItemUsedThisTurn bool `json:"item_used_this_turn,omitempty"`
+
+	// NextItem is called with the item the unit has just used up, and returns what
+	// it carries next, nil for nothing. Without it a unit has the one item.
+	NextItem func(used *Item) *Item `json:"-"`
+
+	// Learn is called with each ability the unit uses, for a hero of the
+	// adventure to get better at it. It returns what has come of it; nil for a unit
+	// that learns nothing.
+	Learn func(used ability.ID) []Lesson `json:"-"`
+	// lessons are those not given to the unit yet, see Arena.TakeLessons.
+	lessons []Lesson
 
 	// movedThisTurn is set when the unit moves itself during its turn:
 	// walking, or an ability of its own that moves it. Steady Aim reads it.
@@ -131,6 +152,18 @@ func (u *Unit) ValidateAbilityUse(id ability.ID) error {
 // HasAbility reports whether the unit has the given ability.
 func (u *Unit) HasAbility(id ability.ID) bool {
 	return slices.Contains(u.Abilities, id)
+}
+
+// Passive returns the ability by which the unit has passive base: base
+// itself, or one made after it. ok is false if it has none.
+func (u *Unit) Passive(base ability.ID) (ab ability.Ability, ok bool) {
+	for _, id := range u.Abilities {
+		if id.Is(base) {
+			return ability.ByID(id), true
+		}
+	}
+
+	return ability.Ability{}, false
 }
 
 // SetCooldown sets the cooldown for the given ability, removing the entry

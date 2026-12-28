@@ -84,6 +84,8 @@ type BoardCell struct {
 // Board encapsulates the collection of cells forming the match battlefield map.
 type Board struct {
 	Cells BoardCells `json:"cells"`
+	// Walls stand in the way of sight; a match arena has none.
+	Walls Walls `json:"walls,omitempty"`
 }
 
 // NewBoard instantiates, shapes, and returns a fully configured map grid using default BoardSize limits.
@@ -169,9 +171,17 @@ func (b *BoardCells) IsUnitInRange(from HexCoord, rangeN int, unitID ds.ID) bool
 	return false
 }
 
-// InRangeHavingUnitAbility filters and returns nearby cells holding a unit with the specified ability unlocked.
-func (b *BoardCells) InRangeHavingUnitAbility(from HexCoord, rangeN int, abID ability.ID) []*BoardCell {
-	return b.inRange(from, rangeN, func(c *BoardCell) bool { return c.Unit != nil && c.Unit.HasAbility(abID) })
+// InReachOfUnitPassive returns the cells of the units that have passive base,
+// or one made after it, and whose own passive reaches from.
+func (b *BoardCells) InReachOfUnitPassive(from HexCoord, base ability.ID) []*BoardCell {
+	return b.inRange(from, math.MaxInt, func(c *BoardCell) bool {
+		if c.Unit == nil {
+			return false
+		}
+		ab, ok := c.Unit.Passive(base)
+
+		return ok && from.Distance(c.Coord) <= ab.Reach()
+	})
 }
 
 // Line returns cells along a ray from the source hex directly in the direction of targetPos, up to radius steps.
@@ -239,6 +249,11 @@ func (b *BoardCells) inRange(from HexCoord, rangeN int, keep func(*BoardCell) bo
 		result[i] = (*b)[at]
 	}
 	return result
+}
+
+// inRows returns every cell there is, in the order of inRange.
+func (b *BoardCells) inRows() []*BoardCell {
+	return b.inRange(HexCoord{}, math.MaxInt, func(c *BoardCell) bool { return c != nil })
 }
 
 // newHexBoard builds the hexagonal cell matrix layout and establishes player safe zone restrictions.

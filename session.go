@@ -31,6 +31,11 @@ type Session struct {
 	timers     map[ds.ID]*time.Timer
 	OnGameOver func(Result)
 
+	// OnAction, if set, is called with each action before it is handled, refused
+	// ones too, but not with those that only show the player is there. It is
+	// called one action at a time, and must not call the session.
+	OnAction func(playerID ds.ID, action api.Action, data json.RawMessage)
+
 	// IdleAfter is how long the player the game waits for may do nothing
 	// before the game log says they are idling.
 	IdleAfter time.Duration
@@ -75,11 +80,13 @@ const (
 	EndReasonSurrender EndReason = "surrender"
 	// EndReasonDisconnect means a player dropped the connection.
 	EndReasonDisconnect EndReason = "disconnect"
+	// EndReasonEscape means the first player got away: nobody has won.
+	EndReasonEscape EndReason = "escape"
 )
 
 // Result is passed to Session.OnGameOver when a match ends.
 type Result struct {
-	// WinnerIndex is the index of the winner in Arena.Players.
+	// WinnerIndex is the index of the winner in Arena.Players, -1 if nobody won.
 	WinnerIndex int
 	Reason      EndReason
 }
@@ -186,6 +193,9 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 		s.sendErr(playerID, ErrUpgradesPending.Error())
 		return
 	}
+	if s.OnAction != nil && action != api.ActivityAction {
+		s.OnAction(playerID, action, data)
+	}
 
 	switch action {
 	case api.ActivityAction:
@@ -200,6 +210,8 @@ func (s *Session) Handle(playerID ds.ID, action api.Action, data json.RawMessage
 		s.handleEndTurn(playerID, data)
 	case api.UseAbilityAction:
 		s.handleUseAbility(playerID, data)
+	case api.UseItemAction:
+		s.handleUseItem(playerID)
 	case api.SurrenderAction:
 		s.handleSurrender(playerID)
 	case api.EndlessUpgradeAction:
@@ -234,6 +246,20 @@ func (s *Session) Close() {
 	close(s.P2Events)
 }
 
+// Snapshot returns the match as it stands for playerID, as they are told of it when they
+// rejoin. ErrMatchOver when it has ended.
+func (s *Session) Snapshot(playerID ds.ID) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	p, idx := s.Arena.PlayerByID(playerID)
+	if s.closed || s.Arena.Phase == GameOverPhase || p == nil {
+		return nil, ErrMatchOver
+	}
+
+	return json.Marshal(s.newGamePayload(idx))
+}
+
 // handleReadyToPlay marks the player ready and starts the game loop
 // once both players have confirmed. A player who rejoined a running match
 // is told where it stands instead.
@@ -260,6 +286,7 @@ func (s *Session) handleReadyToPlay(playerID ds.ID) {
 		s.Log.LogSystem(roundTag(s.Arena.CurrentRound))
 	}
 
+	s.joinBattle()
 	s.advanceGameLoop()
 }
 
@@ -338,6 +365,8 @@ func (s *Session) handleUnitMoved(playerID ds.ID, data json.RawMessage) {
 	})
 
 	s.broadcastStates(playerID, states)
+	s.joinBattle()
+	s.watchSight()
 }
 
 // handleEndTurn ends the current unit's turn and advances the game loop.
@@ -379,7 +408,7 @@ func (s *Session) handleEndTurn(playerID ds.ID, data json.RawMessage) {
 
 	s.broadcastStates(playerID, states)
 
-	if s.checkAndHandleGameOver() {
+	if s.checkAndHandleGameOver() || s.checkEscape() {
 		return
 	}
 
@@ -424,7 +453,7 @@ func (s *Session) handleUseAbility(playerID ds.ID, data json.RawMessage) {
 	if req.Target != nil {
 		// should ignore ShadowStep here, because unit moves to selected cell
 		// so it becomes: Silver used ShadowStep on Silver
-		if target := s.Arena.UnitAt(*req.Target); target != nil && req.AbilityID != ability.ShadowStep {
+		if target := s.Arena.UnitAt(*req.Target); target != nil && !req.AbilityID.Is(ability.ShadowStep) {
 			action.Target = target
 		}
 	}
@@ -434,6 +463,26 @@ func (s *Session) handleUseAbility(playerID ds.ID, data json.RawMessage) {
 		return
 	}
 
+	s.broadcastStates(playerID, states)
+	s.joinBattle()
+	s.watchSight()
+}
+
+// handleUseItem has the acting unit use the item it carries.
+func (s *Session) handleUseItem(playerID ds.ID) {
+	var it *Item
+	actor := s.Arena.ActingUnit()
+	if actor != nil {
+		it = actor.Item
+	}
+
+	states, err := s.Arena.UseItem(playerID)
+	if err != nil {
+		s.sendErr(playerID, err.Error())
+		return
+	}
+
+	s.Log.LogAction(LogAction{Kind: LogActionItem, Actor: actor, Item: it})
 	s.broadcastStates(playerID, states)
 }
 
@@ -543,6 +592,9 @@ func (s *Session) advancePlayPhase() {
 			return
 		}
 		s.broadcastStates(owner.ID, endStates)
+		if s.checkEscape() {
+			return
+		}
 		s.advanceGameLoop()
 		return
 	}
@@ -689,7 +741,9 @@ func (s *Session) broadcast(msg api.OutMessage) {
 
 // broadcastStates routes ApplyStates to Self, Opponent, and Global channels,
 // and logs any loggable effects from the states.
+// What the units have learnt meanwhile goes with them.
 func (s *Session) broadcastStates(playerID ds.ID, states ApplyStates) {
+	states.With(s.Arena.TakeLessons())
 	s.logStates(states) // log before sending so flush picks them up together
 
 	if len(states.Global) > 0 {
@@ -808,6 +862,9 @@ func (s *Session) logState(st ApplyState) {
 	if st.IsDead {
 		s.Log.LogEffect(unit + " died")
 	}
+	if st.Raised {
+		s.Log.LogEffect(unit + " rose from the dead")
+	}
 	if st.RemoveCorpse {
 		s.Log.LogEffect(goneText(unit))
 	}
@@ -870,7 +927,7 @@ func (s *Session) newGamePayload(myIndex int) NewGamePayload {
 		MaxPhantomAPPerUnitPerTurn: MaxPhantomAPPerUnitPerTurn,
 		ArenaID:                    arena.ID,
 		Phase:                      arena.Phase,
-		Board:                      &Board{Cells: cells},
+		Board:                      &Board{Cells: cells, Walls: arena.Board.Walls},
 		Queue:                      arena.UnitsQueue,
 		Player:                     arena.Players[myIndex],
 		Opponent:                   arena.Players[1-myIndex].Name,
