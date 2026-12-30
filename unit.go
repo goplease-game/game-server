@@ -169,16 +169,6 @@ func (u *Unit) Passive(base ability.ID) (ab ability.Ability, ok bool) {
 	return ability.Ability{}, false
 }
 
-// cooldownOf returns how long the unit waits for ab once it has used it. An ability
-// without a cooldown stays without one.
-func (u *Unit) cooldownOf(ab ability.Ability) int {
-	if ab.Cooldown == 0 {
-		return 0
-	}
-
-	return ab.Cooldown + u.ExtraCooldown[ab.ID.Plain()]
-}
-
 // SetCooldown sets the cooldown for the given ability, removing the entry
 // entirely when cd is zero.
 func (u *Unit) SetCooldown(id ability.ID, cd int) {
@@ -239,6 +229,16 @@ func (u *Unit) AbilityReady(id ability.ID) bool {
 // passives (Cover Fire, Opportunity, auras and the like). A stunned unit can't.
 func (u *Unit) CanReact() bool {
 	return u.Alive() && !u.HasStatus(status.Stunned)
+}
+
+// cooldownOf returns how long the unit waits for ab once it has used it. An ability
+// without a cooldown stays without one.
+func (u *Unit) cooldownOf(ab ability.Ability) int {
+	if ab.Cooldown == 0 {
+		return 0
+	}
+
+	return ab.Cooldown + u.ExtraCooldown[ab.ID.Plain()]
 }
 
 // StartingUnits creates a unit for each unit of party p, all owned by playerID.
