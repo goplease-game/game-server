@@ -47,9 +47,12 @@ type Unit struct {
 
 	Pos *HexCoord `json:"pos"`
 
-	Abilities []ability.ID                 `json:"abilities"`
-	Cooldowns map[ability.ID]int           `json:"cooldowns"`
-	Statuses  map[status.Type]status.Value `json:"statuses"`
+	Abilities []ability.ID       `json:"abilities"`
+	Cooldowns map[ability.ID]int `json:"cooldowns"`
+	// ExtraCooldown is how many turns longer than others the unit waits for an ability,
+	// by the ability without its level.
+	ExtraCooldown map[ability.ID]int           `json:"extra_cooldown,omitempty"`
+	Statuses      map[status.Type]status.Value `json:"statuses"`
 
 	IsOpponent bool `json:"is_opponent"`
 	IsDead     bool `json:"is_dead"`
@@ -226,6 +229,16 @@ func (u *Unit) AbilityReady(id ability.ID) bool {
 // passives (Cover Fire, Opportunity, auras and the like). A stunned unit can't.
 func (u *Unit) CanReact() bool {
 	return u.Alive() && !u.HasStatus(status.Stunned)
+}
+
+// cooldownOf returns how long the unit waits for ab once it has used it. An ability
+// without a cooldown stays without one.
+func (u *Unit) cooldownOf(ab ability.Ability) int {
+	if ab.Cooldown == 0 {
+		return 0
+	}
+
+	return ab.Cooldown + u.ExtraCooldown[ab.ID.Plain()]
 }
 
 // StartingUnits creates a unit for each unit of party p, all owned by playerID.

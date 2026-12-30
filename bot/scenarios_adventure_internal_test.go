@@ -27,8 +27,8 @@ func TestBotUsesTheAbilitiesOfTheAdventure(t *testing.T) {
 		{"bites with venom", ability.AdventureVenomousBite, 3, 20, enemy(1, 0, 20, 1), game.HexCoord{Q: 1}},
 		{"marks the tough", ability.AdventureHuntersMark, 5, 20, enemy(1, 0, 20, 1), game.HexCoord{Q: 1}},
 		{"stuns the strong", ability.AdventureShieldBash, 1, 20, enemy(1, 0, 20, 5), game.HexCoord{Q: 1}},
-		{"covers the party", ability.AdventureFortify, 6, 20, enemy(1, 0, 20, 1), game.HexCoord{}},
-		{"cheers the party", ability.AdventureBattleCry, 1, 20, enemy(1, 0, 20, 1), game.HexCoord{}},
+		{"covers the party", ability.AdventureFortify, 6, 20, enemy(1, 0, 20, 8), game.HexCoord{}},
+		{"cheers the party", ability.AdventureBattleCry, 1, 20, enemy(1, 0, 40, 1), game.HexCoord{}},
 		{"hits with what hurts more", ability.AdventureDisrupt, 9, 20, enemy(1, 0, 20, 1), game.HexCoord{Q: 1}},
 		{"reaches the far", ability.AdventurePurge, 5, 20, enemy(5, 0, 20, 1), game.HexCoord{Q: 5}},
 	} {

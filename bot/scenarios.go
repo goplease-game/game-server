@@ -623,7 +623,8 @@ func scenarioShadowStep(b *Bot, u *game.Unit) *simAction {
 // =============================================================================
 
 // scenarioMoveToAlly moves the unit next to the nearest ally to switch on
-// Focus Field. Skipped if the move would put the priority target out of
+// Focus Field, and has it hit from there if it can. Skipped if an ally is
+// in the field already, or if the move would put the priority target out of
 // reach of the basic attack.
 func scenarioMoveToAlly(b *Bot, u *game.Unit) *simAction {
 	target := b.priorityTarget(u)
@@ -632,7 +633,7 @@ func scenarioMoveToAlly(b *Bot, u *game.Unit) *simAction {
 	ptReachableBefore := target != nil && atk != nil && b.canReach(u, target, atk.Range)
 
 	ally := b.closestAlly(u)
-	if ally == nil {
+	if ally == nil || u.PosVal().Distance(ally.PosVal()) <= ability.ByID(own(u, ability.FocusField)).Range {
 		return nil
 	}
 
@@ -643,6 +644,10 @@ func scenarioMoveToAlly(b *Bot, u *game.Unit) *simAction {
 
 	if ptReachableBefore && !b.canAim(moveTo, target.PosVal(), atk.Range) {
 		return nil
+	}
+
+	if ptReachableBefore {
+		return b.simulateMoveAndUseAbility(u, moveTo, atk.ID, target.PosVal())
 	}
 
 	b.placeUnitAt(u, moveTo)
