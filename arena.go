@@ -546,7 +546,7 @@ func (a *Arena) UseAbility(req UseAbilityPayload, playerID ds.ID) (state ApplySt
 		UseAbility: new(req),
 	})
 
-	u.SetCooldown(ab.ID, ab.Cooldown)
+	u.SetCooldown(ab.ID, u.cooldownOf(ab))
 	u.noteUse(ab.ID)
 	a.Stats.RecordAbilityUse(u.OwnerID, string(ab.ID))
 
